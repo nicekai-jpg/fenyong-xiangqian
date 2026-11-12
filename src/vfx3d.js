@@ -54,20 +54,20 @@ const PEARL = [[0.92, 0.99, 1.0], [1.0, 0.95, 0.82], [0.84, 1.0, 0.92], [1.0, 0.
 const _hslC = new THREE.Color();
 function hslHex(h, s, l) { _hslC.setHSL(((h % 1) + 1) % 1, s, l); return _hslC.getHex(); }
 function rainbow() { return RAINBOW[(Math.random() * RAINBOW.length) | 0]; }
-/** 「又脏又绚烂」：褐色基色 + 彩虹/珠光高光 */
-function sprayColor(o = {}, filthRatio = 0.42) {
+/** 屎就是屎色：棕/墨绿/暗金为主，只有极少数闪点带彩（绚烂交给光效，不交给屎） */
+function sprayColor(o = {}, filthRatio = 0.76) {
   const r = Math.random();
   if (r < filthRatio) return Math.random() < 0.55 ? COL.filth : COL.filthDark;
-  if (r < 0.68) return rainbow();
-  if (r < 0.84) return o.overdrive ? COL.gold : COL.acidBright;
-  return PEARL[(Math.random() * PEARL.length) | 0];
+  if (r < 0.9) return o.overdrive ? COL.gold : COL.acidBright;
+  if (r < 0.97) return PEARL[(Math.random() * PEARL.length) | 0];
+  return rainbow(); // 3% 彩虹闪点，只做反光
 }
-/** 碎块：油膜/珠光 + 脏基色 */
+/** 碎块：几乎全是脏褐/墨绿，只有高光时带一点珠光 */
 function sprayChunkColor(o = {}) {
   const r = Math.random();
-  if (r < 0.55) return Math.random() < 0.5 ? COL.filth : COL.filthDark;
-  if (r < 0.86) return rainbow();
-  return o.overdrive ? COL.gold : COL.acidBright;
+  if (r < 0.86) return Math.random() < 0.55 ? COL.filth : COL.filthDark;
+  if (r < 0.97) return o.overdrive ? COL.gold : [0.46, 0.36, 0.15];
+  return rainbow(); // 3% 反光碎屑
 }
 
 export function createVFX(scene, opts = {}) {
@@ -435,7 +435,7 @@ export function createVFX(scene, opts = {}) {
         const hue0 = (time * 0.06) % 1;
         for (let i = 0; i < n; i++) {
           const a = rand(0, 6.283), r = rand(0, 1);
-          const c = sprayColor(o, 0.36);
+          const c = sprayColor(o, 0.72);
           spawn({
             x: x + rand(-20, 20), y: y + rand(-20, 20), z: z + rand(-14, 14),
             vx: Math.cos(a) * r * 520,
@@ -506,7 +506,7 @@ export function createVFX(scene, opts = {}) {
         const power = o.power ?? 420;
         for (let i = 0; i < n; i++) {
           const a = rand(0, 6.283), e = rand(-0.6, 1);
-          const c = o.spectrum ? sprayColor(o, 0.25) : (o.color ?? COL.acid);
+          const c = o.spectrum ? sprayColor(o, 0.66) : (o.color ?? COL.acid);
           spawn({
             x, y, z,
             vx: Math.cos(a) * power * rand(0.2, 1),

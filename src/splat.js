@@ -6,7 +6,7 @@
 const W = 1600;
 const H = 900;
 const MAX_SPLATS = 20;
-const COLORS = ['#5a3a18', '#6b4a20', '#7d5a24', '#4a3a14', '#8a6a2a', '#6f5a1c', '#c8ff4a', '#6ff3ff', '#ff7ac8', '#a98bff', '#ffd76a'];
+const COLORS = ['#5a3a18', '#6b4a20', '#7d5a24', '#4a3a14', '#8a6a2a', '#6f5a1c', '#3d4a14', '#5a4a10', '#7a5a1a', '#4a2e10'];
 
 export function createSplat(canvas) {
   const ctx = canvas.getContext('2d');
@@ -172,7 +172,7 @@ export function createSplat(canvas) {
     blobPath(c, s);
     c.clip();
     c.globalCompositeOperation = 'screen';
-    c.globalAlpha = alpha * 0.42;
+    c.globalAlpha = alpha * 0.16;
     const sheen = c.createLinearGradient(s.x - s.base, s.y - s.base, s.x + s.base, s.y + s.base);
     const hue = s.hue + time * 24;
     sheen.addColorStop(0, `hsla(${(hue) % 360}, 100%, 60%, .8)`);
@@ -184,7 +184,7 @@ export function createSplat(canvas) {
     c.restore();
     // 2.2) 彩色 glitter 颗粒
     c.globalCompositeOperation = 'lighter';
-    for (let g = 0; g < 5; g++) {
+    for (let g = 0; g < 2; g++) {
       const b = s.blobs[(Math.random() * s.blobs.length) | 0];
       const a = Math.random() * Math.PI * 2;
       const d = b.r * (0.2 + Math.random() * 1.2);
@@ -209,7 +209,7 @@ export function createSplat(canvas) {
       }
     }
     // 4) 高光（一小条反光，像湿润的）
-    c.globalAlpha = alpha * 0.4;
+    c.globalAlpha = alpha * 0.3;
     c.fillStyle = '#f0e2b0';
     c.beginPath();
     c.ellipse(s.x - s.base * 0.24, s.y - s.base * 0.26, s.base * 0.26, s.base * 0.11, -0.5, 0, Math.PI * 2);
