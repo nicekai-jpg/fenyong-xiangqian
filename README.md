@@ -24,6 +24,33 @@ open http://127.0.0.1:8123/
 
 也可以直接用 `python3 -m http.server 8123`（必须走 http，ES module + 音频不能用 file:// 打开）。
 
+## 打包发给别人
+
+```bash
+npm run build        # 等价于 node scripts/build.mjs
+```
+
+会生成 3 种可以直接分享的东西：
+
+| 产物 | 怎么用 |
+|---|---|
+| `dist/粪涌向前.html` | **最推荐**：单个 364KB 文件，微信/邮件发给朋友，双击就能玩，不联网、不装东西 |
+| `dist/粪涌向前-发给朋友.zip` | 压缩包（96KB），内含 HTML + 玩法说明，适合网盘/邮件 |
+| `dist/share/` | 里面是 `index.html`，整个文件夹拖到 Netlify Drop / GitHub Pages 就变成一个网址，手机也能玩 |
+
+选择路线：
+
+```
+朋友也是电脑？
+   ├── 是 → 发 dist/粪涌向前.html（双击即玩）
+   └── 否（手机/平板）
+         ├── 同一 Wi-Fi → 你跑 python3 scripts/serve.py 8123 0.0.0.0，
+         │                把 http://你的局域网IP:8123/ 发给他
+         └── 不同网络 → 把 dist/share 拖到 Netlify Drop，拿网址发微信
+```
+
+单文件版和源码版是同一份代码内联打包，玩法完全一致；区别只是源码版要起本地服务器。
+
 ## 操作
 
 | 操作 | 键盘 | 触屏 |

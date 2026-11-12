@@ -3,10 +3,12 @@
 # 用法：python3 scripts/serve.py [port]，默认 8123
 import http.server
 import os
+import socket
 import socketserver
 import sys
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8123
+HOST = sys.argv[2] if len(sys.argv) > 2 else '127.0.0.1'
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -32,6 +34,6 @@ class Server(socketserver.ThreadingTCPServer):
     request_queue_size = 256
 
 
-with Server(('127.0.0.1', PORT), Handler) as httpd:
+with Server((HOST, PORT), Handler) as httpd:
     print(f'serving {ROOT} at http://127.0.0.1:{PORT}/ (no-store, backlog=256)')
     httpd.serve_forever()
