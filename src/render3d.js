@@ -505,6 +505,77 @@ function createSwimmer(opts = {}) {
   const legL = makeLeg(-1);
   const legR = makeLeg(1);
 
+  /* ---------------- 沾屎污渍贴片（随喷射累计变多；每关重置） ---------------- */
+  const grimeBrownMat = new THREE.MeshLambertMaterial({
+    vertexColors: true, transparent: true, opacity: 0, depthWrite: false,
+    emissive: 0x1a1408, emissiveIntensity: 0.9,
+  });
+  const grimeGreenMat = new THREE.MeshLambertMaterial({
+    vertexColors: true, transparent: true, opacity: 0, depthWrite: false,
+    emissive: 0x121c08, emissiveIntensity: 0.9,
+  });
+  const grimeMeshes = [];
+  function addGrime(parent, entries) {
+    const kb = createKit();
+    const kg = createKit();
+    const cumB = [];
+    const cumG = [];
+    for (let i = 0; i < entries.length; i++) {
+      const e = entries[i];
+      const isGreen = !!e.green;
+      const kit = isGreen ? kg : kb;
+      kit.add(geoSph(), M(e.x, e.y, e.z, e.rx || 0, e.ry || 0, e.rz || 0, e.sx, e.sy, e.sz),
+        isGreen ? 0x1e2a10 : 0x241a0c);
+      (isGreen ? cumG : cumB).push(kit.vertices);
+    }
+    const mk = (kit, mat, cums) => {
+      if (kit.empty) return;
+      const m = kit.build(mat);
+      m.visible = false;
+      m.frustumCulled = false;
+      m.userData.cums = cums;
+      parent.add(m);
+      grimeMeshes.push(m);
+    };
+    mk(kb, grimeBrownMat, cumB);
+    mk(kg, grimeGreenMat, cumG);
+  }
+  // 躯干/胯/肩（body 局部空间）
+  addGrime(body, [
+    { x: -19, y: 4, z: 18, sx: 9, sy: 7, sz: 11, ry: 0.4 },
+    { x: 18, y: -6, z: 30, sx: 8, sy: 10, sz: 12, ry: -0.3 },
+    { x: 2, y: 18, z: 44, sx: 10, sy: 6, sz: 12 },
+    { x: -6, y: -19, z: 38, sx: 9, sy: 6, sz: 13 },
+    { x: 16, y: 12, z: 54, sx: 7, sy: 7, sz: 10 },
+    { x: -17, y: -12, z: 52, sx: 8, sy: 6, sz: 11 },
+    { x: 8, y: 17, z: 22, sx: 8, sy: 5, sz: 10, green: true },
+    { x: -15, y: 12, z: 56, sx: 7, sy: 6, sz: 9, green: true },
+    { x: 5, y: -17, z: 58, sx: 8, sy: 5, sz: 10, green: true },
+    { x: -18, y: -2, z: 34, sx: 7, sy: 8, sz: 10, green: true },
+  ]);
+  // 手臂（arm 局部空间：几何沿 +z）
+  addGrime(armL, [
+    { x: 4, y: -3, z: 26, sx: 4, sy: 4, sz: 7 },
+    { x: -3, y: 2, z: 48, sx: 3.5, sy: 3.5, sz: 6 },
+    { x: 1, y: 4, z: 62, sx: 3, sy: 3, sz: 5, green: true },
+  ]);
+  addGrime(armR, [
+    { x: -4, y: -3, z: 26, sx: 4, sy: 4, sz: 7 },
+    { x: 3, y: 2, z: 48, sx: 3.5, sy: 3.5, sz: 6 },
+    { x: -1, y: 4, z: 62, sx: 3, sy: 3, sz: 5, green: true },
+  ]);
+  // 腿（leg 局部空间：几何沿 -z）
+  addGrime(legL, [
+    { x: 4, y: -6, z: -34, sx: 5, sy: 5, sz: 9 },
+    { x: -4, y: -8, z: -56, sx: 4, sy: 4, sz: 8 },
+    { x: 2, y: 4, z: -44, sx: 4, sy: 4, sz: 7, green: true },
+  ]);
+  addGrime(legR, [
+    { x: -4, y: -6, z: -34, sx: 5, sy: 5, sz: 9 },
+    { x: 4, y: -8, z: -56, sx: 4, sy: 4, sz: 8 },
+    { x: -2, y: 4, z: -44, sx: 4, sy: 4, sz: 7, green: true },
+  ]);
+
   // 光晕
   const auraMat = new THREE.SpriteMaterial({
     map: texGlow(), color: cap, transparent: true, opacity: 0.16,
@@ -689,10 +760,23 @@ function createSwimmer(opts = {}) {
     belly.visible = b > 0.04;
     belly.scale.set(1.0 * (1 + 0.75 * b), 0.7 * (1 + 0.5 * b), 1.05 * (1 + 0.6 * b));
     root.scale.setScalar((opts.scale ?? 2.9) * (1 + b * 0.12));
-    // 超载/喷射光晕
+    // 沾屎：污渍贴片逐片出现（drawRange），整体透明度随脏度
+    const grime = clamp01(st.grime ?? 0);
+    for (let i = 0; i < grimeMeshes.length; i++) {
+      const m = grimeMeshes[i];
+      const cums = m.userData.cums;
+      const n = Math.round(cums.length * grime * 1.18);
+      if (n <= 0) { if (m.visible) m.visible = false; continue; }
+      m.visible = true;
+      m.geometry.setDrawRange(0, cums[Math.min(cums.length, n) - 1]);
+    }
+    grimeBrownMat.opacity = grime * 0.9;
+    grimeGreenMat.opacity = grime * 0.82;
+
+    // 超载/喷射光晕（脏了以后光晕稍暗）
     const od = st.overdrive > 0 ? 1 : 0;
     auraMat.opacity = 0.09 + (spraying ? 0.08 : 0) + od * 0.08 + (st.hitFlash ? st.hitFlash * 0.22 : 0);
-    jetGlowMat.opacity = spraying ? 0.55 : 0;
+    jetGlowMat.opacity = spraying ? 0.55 * (1 - grime * 0.4) : 0;
     jetGlow.scale.setScalar(spraying ? 76 + Math.sin(t * 35) * 16 : 54);
     // 喷射光晕：脏绿/暗金，不再彩虹（恶心向）
     if (spraying) {
@@ -1293,6 +1377,9 @@ export function createRenderer(canvas) {
   let floaterGlow = [];         // 漂浮物发光 sprite
   let wasAboveWater = false;
   let breatheFxT = 0;
+  let foamPatches = [];      // 水面浮沫/油膜斑块池
+  let foamT = 0;
+  let grimeT = 0;            // 本关累计喷射时间（角色沾屎）
 
   // 玩家模型可重建（自定义外观变化时）：保持 let，其余 parts 引用一律走 player.parts
   let player = createSwimmer({ cap: DEFAULT_SETTINGS.cap, brief: DEFAULT_SETTINGS.brief, skin: DEFAULT_SETTINGS.skin, hair: DEFAULT_SETTINGS.hair, scale: 2.9 });
@@ -1755,6 +1842,7 @@ export function createRenderer(canvas) {
     floaters = null;
     floaterData = [];
     floaterGlow = [];
+    foamPatches = [];
   }
 
   function buildSurface(level) {
@@ -1881,6 +1969,24 @@ export function createRenderer(canvas) {
       surfaceProps.push({ mesh: moon, kind: 'moon' });
     }
 
+    // 5.5) 水面浮沫/油膜斑块池（玩家贴水面喷射时冒出）
+    foamPatches = [];
+    {
+      const foamN = quality === 'low' ? 10 : 18;
+      for (let i = 0; i < foamN; i++) {
+        const mat = new THREE.SpriteMaterial({
+          map: texGlow(), color: 0x3a3a12, transparent: true, opacity: 0,
+          depthWrite: false, fog: true,
+        });
+        const m = new THREE.Sprite(mat);
+        m.visible = false;
+        m.frustumCulled = false;
+        root.add(m);
+        foamPatches.push({ mesh: m, life: 0, max: 1, size: 90, growth: 200, phase: Math.random() * TAU, baseOp: 0.3, x: 0, z: 0 });
+      }
+      foamT = 0;
+    }
+
     // 6) 漂浮物：浮标 / 垃圾 / 荷叶 / 灯笼 / 烛火（InstancedMesh，1 draw call）
     const cap = quality === 'low' ? 14 : 26;
     let fgeo, palette;
@@ -1932,6 +2038,24 @@ export function createRenderer(canvas) {
     }
   }
 
+  /** 在玩家附近水面生成一块屎沫/油膜（污绿/暗黄，不贴镜头） */
+  function spawnFoamPatch(p) {
+    if (!foamPatches.length) return;
+    let slot = null;
+    for (let i = 0; i < foamPatches.length; i++) { if (foamPatches[i].life <= 0) { slot = foamPatches[i]; break; } }
+    if (!slot) slot = foamPatches[(Math.random() * foamPatches.length) | 0];
+    slot.max = rand(2.6, 4.2);
+    slot.life = slot.max;
+    slot.size = rand(120, 200);
+    slot.growth = rand(180, 340);
+    slot.phase = Math.random() * TAU;
+    slot.baseOp = rand(0.22, 0.36);
+    slot.x = (p.z ?? 0) + rand(-300, 300);
+    slot.z = (p.x ?? 0) + rand(140, 620);
+    slot.mesh.visible = true;
+    slot.mesh.material.color.setHSL(0.11 + Math.random() * 0.10, 0.78, 0.42 + Math.random() * 0.14);
+  }
+
   /** 每帧：水面滚动/闪烁、光柱/拱/月亮/倒影回收、漂浮物随波起伏 */
   function updateSurface(viewX, dt) {
     if (!surfaceRoot) return;
@@ -1968,6 +2092,31 @@ export function createRenderer(canvas) {
         if (m.position.z < viewX - 900) m.position.z += pr.span;
         m.material.opacity = pr.baseOp * (0.7 + Math.sin(time * 2.1 + pr.phase) * 0.3);
       }
+    }
+
+    // 浮沫/油膜：贴水面喷射时持续冒出，缓慢扩散后淡出
+    const wp = gameRef?.world?.player;
+    if (wp && gameRef?.scene === 'play' && wp.spraying && foamPatches.length) {
+      const sysY = gameRef.world.surfaceY ?? gameRef.level?.surfaceY ?? (TUNNEL.SURFACE ?? 250);
+      if ((wp.y ?? MIDY) < sysY + 120) {
+        foamT -= dt;
+        if (foamT <= 0) {
+          foamT = 0.16;
+          spawnFoamPatch(wp);
+        }
+      }
+    }
+    for (let i = 0; i < foamPatches.length; i++) {
+      const f = foamPatches[i];
+      if (f.life <= 0) { if (f.mesh.visible) f.mesh.visible = false; continue; }
+      f.life -= dt;
+      if (f.life <= 0) { f.mesh.visible = false; continue; }
+      const t = 1 - f.life / f.max;
+      const sc = f.size + t * f.growth;
+      f.mesh.position.set(f.x, waterY - 10 + Math.sin(time * 1.1 + f.phase) * 4, f.z);
+      f.mesh.scale.set(sc, sc * 0.72, 1);
+      f.mesh.material.rotation = f.phase + t * 0.35;
+      f.mesh.material.opacity = f.baseOp * Math.pow(f.life / f.max, 0.7);
     }
 
     if (floaters && floaterData.length) {
@@ -2189,6 +2338,11 @@ export function createRenderer(canvas) {
     player.group.rotation.x = clamp(vy * 0.00034, -0.22, 0.22) + strokePitch(stroke);
     player.group.rotation.z = clamp(-vz * 0.0004, -0.4, 0.4);
 
+    // ---- 沾屎程度：累计喷射时间（体型越大越明显），每关重置 ----
+    if (p.spraying) grimeT = Math.min(12, grimeT + dt);
+    else grimeT = Math.max(0, grimeT - dt * 0.12);
+    const grime = Math.min(1, clamp01(grimeT / 8) * (0.65 + 0.55 * playerBulk));
+
     // ---- 水面 / 换气（surfaceY 来自 world，兜底 level/TUNNEL）----
     const sysY = w.surfaceY ?? game.level?.surfaceY ?? (TUNNEL.SURFACE ?? 250);
     const surfY3 = -sysY;
@@ -2208,6 +2362,7 @@ export function createRenderer(canvas) {
       stroke,
       breathe,
       struggle,
+      grime,
       dt,
     });
 
@@ -2580,6 +2735,7 @@ export function createRenderer(canvas) {
           x: tmpV.x, y: tmpV.y, z: tmpV.z,
           speed: game.world?.player?.vx ?? 500,
           overdrive: od,
+          bulk: game.world?.player?.bulk ?? 0,
           color: od ? 0xffd76a : 0xeaffb0,
         });
         // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏 + 后处理爆发
@@ -2681,6 +2837,9 @@ export function createRenderer(canvas) {
     camModeTarget = camMode;
     wasAboveWater = false;
     breatheFxT = 0;
+    grimeT = 0;
+    foamT = 0;
+    for (const f of foamPatches) { f.life = 0; f.mesh.visible = false; }
     camLook.set(0, CENTER3 + 60, 900);
     previewRoot.visible = false;
     vfx.reset();

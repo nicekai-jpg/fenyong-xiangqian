@@ -77,7 +77,11 @@ export function createSplat(canvas) {
     splats.push({
       x, y, base, color: color || COLORS[(Math.random() * COLORS.length) | 0],
       hue: Math.random() * 360,
-      blobs, drips, strands, grains, life: 0, maxLife: rnd(3.6, 6.4), alpha: 0.9,
+      blobs, drips, strands, grains,
+      vy: (2 + Math.random() * 16) * scale, // 粘住后缓慢下滑
+      slide: 0,
+      sway: rnd(-6, 6),
+      life: 0, maxLife: rnd(6.5, 10), alpha: 0.9,
     });
     if (splats.length > MAX_SPLATS) splats.splice(0, splats.length - MAX_SPLATS);
     dirty = true;
@@ -162,7 +166,12 @@ export function createSplat(canvas) {
       s.life += dt;
       const k = s.life / s.maxLife;
       if (k >= 1) { splats.splice(i, 1); continue; }
-      const alpha = (k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3) * s.alpha;
+      const alpha = (k < 0.78 ? 1 : 1 - (k - 0.78) / 0.22) * s.alpha;
+      // 粘住后慢慢往下滑，拖出一条长痕；滑出屏幕就清掉
+      s.y += s.vy * dt;
+      s.slide += s.vy * dt;
+      s.x += Math.sin(time * 0.9 + s.hue) * s.sway * dt;
+      if (s.y > H + 260) { splats.splice(i, 1); continue; }
       drawSplat(ctx, s, alpha, dt);
       for (const d of s.drips) {
         d.y += d.vy * dt;
@@ -185,6 +194,29 @@ export function createSplat(canvas) {
 
   function drawSplat(c, s, alpha, dt) {
     c.save();
+    // 0) 下滑拖痕：粘在屏幕上被重力拖着走，留下一条越来越淡的长痕
+    if (s.slide > 4) {
+      const top = s.y - s.slide;
+      const w = s.base * 0.92;
+      const g = c.createLinearGradient(0, top, 0, s.y);
+      g.addColorStop(0, 'rgba(20,14,4,0)');
+      g.addColorStop(0.35, `rgba(26,18,6,${(0.32 * alpha).toFixed(3)})`);
+      g.addColorStop(0.75, `rgba(40,28,10,${(0.5 * alpha).toFixed(3)})`);
+      g.addColorStop(1, s.color);
+      c.globalAlpha = alpha * 0.85;
+      c.fillStyle = g;
+      c.fillRect(s.x - w / 2, top, w, s.slide);
+      // 拖痕边缘的碎渣
+      c.globalAlpha = alpha * 0.5;
+      c.fillStyle = '#141004';
+      for (let i = 0; i < 6; i++) {
+        const yy = top + (i / 6) * s.slide + ((Math.sin(i * 7.1 + s.hue) + 1) * 0.5) * 8;
+        const xx = s.x + Math.sin(i * 3.3 + s.hue) * w * 0.32;
+        c.beginPath();
+        c.arc(xx, yy, Math.max(0.8, s.base * 0.018), 0, Math.PI * 2);
+        c.fill();
+      }
+    }
     // 0) 粘液拉丝：从污渍下沿垂下来，轻轻摆动，末端挂一坨
     c.globalAlpha = alpha * 0.92;
     c.fillStyle = s.color;

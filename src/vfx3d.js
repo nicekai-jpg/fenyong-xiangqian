@@ -155,12 +155,61 @@ export function createVFX(scene, opts = {}) {
   const cThin = new Float32Array(MAXC);    // 拉长块横截面比例（拉丝极细）
   const cGrav = new Float32Array(MAXC);    // 每块重力（粘块更沉）
   const cSplat = new Uint8Array(MAXC);     // 1 = 朝镜头粘块：近平面变扁变大
+  const cUndig = new Uint8Array(MAXC);     // 1 = 未消化残渣：近镜头拉长
   const cRot = new Float32Array(MAXC * 3);
   const cRotV = new Float32Array(MAXC * 3);
   let cHead = 0;
   let colorDirty = false;
   const dummy = new THREE.Object3D();
   const tmpColor = new THREE.Color();
+
+  /* ------------------------ 未消化残渣（不规则大块） ------------------------ */
+  const resDummy = new THREE.Object3D();
+  const resCol = new THREE.Color();
+  const RES_CAP = quality === 'low' ? 8 : 20;
+  const resGeo = new THREE.IcosahedronGeometry(1, 1);
+  const resMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, emissive: 0x4a3416, emissiveIntensity: 0.55 });
+  const resMesh = new THREE.InstancedMesh(resGeo, resMat, RES_CAP);
+  resMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  resMesh.frustumCulled = false;
+  resMesh.renderOrder = 4;
+  scene.add(resMesh);
+  const rPos = new Float32Array(RES_CAP * 3);
+  const rVel = new Float32Array(RES_CAP * 3);
+  const rLife = new Float32Array(RES_CAP);
+  const rMax = new Float32Array(RES_CAP);
+  const rSize = new Float32Array(RES_CAP);
+  const rRot = new Float32Array(RES_CAP * 3);
+  const rRotV = new Float32Array(RES_CAP * 3);
+  const rStretch = new Float32Array(RES_CAP);
+  let rHead = 0;
+  let resColorDirty = false;
+  for (let i = 0; i < RES_CAP; i++) {
+    resDummy.position.set(0, -100000, 0);
+    resDummy.scale.setScalar(0.0001);
+    resDummy.updateMatrix();
+    resMesh.setMatrixAt(i, resDummy.matrix);
+    resMesh.setColorAt(i, resCol.setRGB(0.16, 0.15, 0.06));
+  }
+  resMesh.instanceMatrix.needsUpdate = true;
+  if (resMesh.instanceColor) resMesh.instanceColor.needsUpdate = true;
+
+  function spawnResidue(o) {
+    const i = rHead;
+    rHead = (rHead + 1) % RES_CAP;
+    const i3 = i * 3;
+    rPos[i3] = o.x; rPos[i3 + 1] = o.y; rPos[i3 + 2] = o.z;
+    rVel[i3] = o.vx || 0; rVel[i3 + 1] = o.vy || 0; rVel[i3 + 2] = o.vz || 0;
+    rLife[i] = o.life;
+    rMax[i] = o.life;
+    rSize[i] = o.size ?? 70;
+    rStretch[i] = o.stretch ?? 1.6;
+    rRot[i3] = rand(0, 6.28); rRot[i3 + 1] = rand(0, 6.28); rRot[i3 + 2] = rand(0, 6.28);
+    rRotV[i3] = rand(-3, 3); rRotV[i3 + 1] = rand(-3, 3); rRotV[i3 + 2] = rand(-3, 3);
+    const c = toRGB(o.color ?? COL.filthDark);
+    resMesh.setColorAt(i, resCol.setRGB(c[0], c[1], c[2]));
+    resColorDirty = true;
+  }
 
   // 初始全隐藏 & 默认颜色
   for (let i = 0; i < MAXC; i++) {
@@ -256,6 +305,7 @@ export function createVFX(scene, opts = {}) {
     cThin[i] = o.thin ?? (st > 1.2 ? 0.5 : 1);
     cGrav[i] = o.grav ?? 900;
     cSplat[i] = o.splat ? 1 : 0;
+    cUndig[i] = o.undig ? 1 : 0;
     if (st > 1.2) {
       // 拉长的碎块：长轴对准速度方向
       const sp = Math.hypot(cVel[i3], cVel[i3 + 1], cVel[i3 + 2]) || 1;
@@ -457,6 +507,36 @@ export function createVFX(scene, opts = {}) {
     }
   }
 
+  /** 未消化大块残渣：不规则大块（普通粘块 2~3 倍），褐色主体 + 食物色斑，低初速高重力 */
+  function emitUndigested(x, y, z, o = {}) {
+    const cnt = Math.max(1, Math.round(o.n ?? 1));
+    const foodCols = [[1.0, 0.82, 0.28], [0.88, 0.26, 0.16], [0.52, 0.9, 0.24], [0.9, 0.62, 0.18]];
+    for (let i = 0; i < cnt; i++) {
+      const px = x + rand(-20, 20), py = y + rand(-18, 18), pz = z + rand(-12, 12);
+      const vx0 = rand(-80, 80), vy0 = rand(-70, 110), vz0 = -rand(90, 280);
+      spawnResidue({
+        x: px, y: py, z: pz,
+        vx: vx0, vy: vy0, vz: vz0,
+        life: rand(0.95, 1.5),
+        size: rand(80, 130),
+        stretch: rand(1.5, 2.1),
+        color: Math.random() < 0.6 ? COL.filthDark : COL.filth,
+      });
+      // 嵌在残渣上的食物色斑（黄/红/绿小颗粒，与残渣同速下落）
+      const sn = quality === 'low' ? 3 : 7;
+      for (let k = 0; k < sn; k++) {
+        spawn({
+          x: px + rand(-18, 18), y: py + rand(-16, 16), z: pz + rand(-14, 14),
+          vx: vx0 + rand(-20, 20), vy: vy0 + rand(-20, 20), vz: vz0 + rand(-30, 30),
+          life: rand(0.9, 1.4),
+          s0: rand(10, 20), s1: rand(8, 16),
+          color: foodCols[(Math.random() * foodCols.length) | 0],
+          drag: 0.5, grav: -1500, alpha: 0.95,
+        });
+      }
+    }
+  }
+
   function emitSpray(x, y, z, o = {}) {
     const boost = o.power ?? 1;
     const speed = 430 + (o.speed ?? 0) * 0.42 + (o.burst ? 420 : 0);
@@ -500,6 +580,12 @@ export function createVFX(scene, opts = {}) {
     if (Math.random() < 0.55) emitStrands(x, y, z, { n: quality === 'low' ? 0 : 1, speed });
     emitSpecks(x, y, z, quality === 'low' ? 3 : 7);
     if (Math.random() < 0.05) emitTowardBlobs(x, y, z, 1);
+    // 越胖越可能混入未消化残渣（连续喷射里小概率）
+    const blk = o.bulk ?? 0;
+    if (blk > 0.55) {
+      const pUn = 0.08 + clamp((blk - 0.55) / 0.45, 0, 1) * 0.17;
+      if (Math.random() < pUn * 0.18) emitUndigested(x, y, z, { n: 1 });
+    }
     // 持续喷射：每波也甩几颗朝镜头飞，形成“迎面喷来”的尾流压迫感
     const towardChunks = (o.power ?? 1) >= 0.9 ? (quality === 'low' ? 0 : 1) : 0;
     spawnToward(x, y, z, {
@@ -561,6 +647,12 @@ export function createVFX(scene, opts = {}) {
         emitStickyBlobs(x, y, z, { n: quality === 'low' ? 4 : 10 });
         emitSpecks(x, y, z, quality === 'low' ? 12 : 30);
         emitTowardBlobs(x, y, z, quality === 'low' ? 1 : 2);
+        // 未消化残渣：bulk>0.55 时 8%~25% 概率（越胖越高）
+        const bulk0 = o.bulk ?? 0;
+        if (bulk0 > 0.55) {
+          const pUn = 0.08 + clamp((bulk0 - 0.55) / 0.45, 0, 1) * 0.17;
+          if (Math.random() < pUn) emitUndigested(x, y, z, { n: Math.random() < 0.35 ? 2 : 1 });
+        }
         // ★ 朝镜头甩：液滴 + 大碎块（负 z、变大、近平面淡出）
         spawnToward(x, y, z, {
           n: quality === 'low' ? 30 : 64,
@@ -712,6 +804,10 @@ export function createVFX(scene, opts = {}) {
         emitBubbles(x, y, z, 10, COL.gold, 80);
         break;
       }
+
+      case 'undigested':
+        emitUndigested(x, y, z, o);
+        break;
 
       case 'shock':
         emitRing({ x, y, z, radius: o.radius ?? 260, life: o.life ?? 0.5, color: o.color ?? 0x6ff3ff, alpha: 0.85 });
@@ -867,6 +963,12 @@ export function createVFX(scene, opts = {}) {
           sx = sc * grow;
           sy = sc * grow * 0.85;
           sz = sc * 0.14;
+        } else if (cUndig[i] && d2 < 900 * 900) {
+          // 未消化残渣：靠近镜头时沿速度方向拉长
+          const f = clamp(d2 / (150 * 150), 0.08, 1);
+          sz *= 1 + (1 - f) * 2.6;
+          sx *= 1 + (1 - f) * 0.25;
+          sy *= 1 + (1 - f) * 0.25;
         } else if (d2 < 220 * 220) {
           const k2 = Math.max(0, d2 / (220 * 220));
           sx *= k2; sy *= k2; sz *= k2;
@@ -880,6 +982,57 @@ export function createVFX(scene, opts = {}) {
     if (colorDirty && chunkMesh.instanceColor) {
       chunkMesh.instanceColor.needsUpdate = true;
       colorDirty = false;
+    }
+
+    // 未消化残渣（不规则大块）：重力大、近镜头拉长
+    let resAlive = false;
+    for (let i = 0; i < RES_CAP; i++) {
+      if (rLife[i] <= 0) {
+        dummy.position.set(0, -100000, 0);
+        dummy.scale.setScalar(0.0001);
+        dummy.updateMatrix();
+        resMesh.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+      rLife[i] -= dt;
+      if (rLife[i] <= 0) {
+        dummy.position.set(0, -100000, 0);
+        dummy.scale.setScalar(0.0001);
+        dummy.updateMatrix();
+        resMesh.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+      resAlive = true;
+      const i3 = i * 3;
+      rVel[i3 + 1] -= 1500 * dt;
+      rVel[i3] *= Math.exp(-0.5 * dt);
+      rVel[i3 + 2] *= Math.exp(-0.5 * dt);
+      rPos[i3] += rVel[i3] * dt;
+      rPos[i3 + 1] += rVel[i3 + 1] * dt;
+      rPos[i3 + 2] += rVel[i3 + 2] * dt;
+      let s0 = rSize[i] * Math.min(1, (rLife[i] / rMax[i]) * 1.8);
+      let sz = s0 * rStretch[i];
+      if (camera) {
+        const dx = rPos[i3] - camera.position.x, dy = rPos[i3 + 1] - camera.position.y, dz = rPos[i3 + 2] - camera.position.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const f = clamp(d2 / (160 * 160), 0.12, 1);
+        if (d2 < 900 * 900) sz *= 1 + (1 - f) * 2.2;
+        if (d2 < 120 * 120) s0 *= Math.max(0, d2 / (120 * 120));
+      }
+      dummy.position.set(rPos[i3], rPos[i3 + 1], rPos[i3 + 2]);
+      dummy.rotation.set(
+        rRot[i3] + rRotV[i3] * (rMax[i] - rLife[i]),
+        rRot[i3 + 1] + rRotV[i3 + 1] * (rMax[i] - rLife[i]),
+        rRot[i3 + 2] + rRotV[i3 + 2] * (rMax[i] - rLife[i]),
+      );
+      dummy.scale.set(Math.max(0.001, s0), Math.max(0.001, s0 * 0.82), Math.max(0.001, sz));
+      dummy.updateMatrix();
+      resMesh.setMatrixAt(i, dummy.matrix);
+    }
+    if (resAlive) resMesh.instanceMatrix.needsUpdate = true;
+    if (resColorDirty && resMesh.instanceColor) {
+      resMesh.instanceColor.needsUpdate = true;
+      resColorDirty = false;
     }
 
     // 冲击波环
@@ -914,6 +1067,7 @@ export function createVFX(scene, opts = {}) {
     for (let i = 0; i < MAXC; i++) { cLife[i] = 0; }
     for (const r of rings) { r.life = 0; r.mesh.visible = false; }
     for (const b of balls) { b.life = 0; b.mesh.visible = false; }
+    for (let i = 0; i < RES_CAP; i++) rLife[i] = 0;
     geo.attributes.position.needsUpdate = true;
     geo.attributes.aAlpha.needsUpdate = true;
     geo.attributes.aSize.needsUpdate = true;
