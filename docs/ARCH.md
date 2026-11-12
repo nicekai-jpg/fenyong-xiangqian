@@ -58,7 +58,7 @@ input = { axisX: -1..1,  // 左右（z 方向）
 game = { scene, levelIndex, level, world, player, time, score, progress,
          camTarget:{x,y,z}, camera:{x,y,z,shake,zoom}, events:[], stats, flags,
          result, dead, muted, fps, quality,
-         settings:{ skin, hair, cap, brief, stroke } }   // 选手自定义（见 §7）
+         settings:{ skin, hair, cap, brief, stroke, camera } }   // 选手自定义（camera:'near'|'far'）
 ```
 
 ### 选手自定义 `game.settings`
@@ -69,6 +69,7 @@ game = { scene, levelIndex, level, world, player, time, score, progress,
   cap:   '#rrggbb',                        // 泳帽 / 队色
   brief: '#rrggbb',                        // 泳裤
   stroke:'free' | 'breast' | 'fly' | 'back' | 'dog',
+  camera:'near' | 'far',                  // 近景追尾 / 远景全身（C 键切换）
 }
 ```
 - 渲染层按 settings 构建/重建玩家模型（颜色变化重建，泳姿变化 0.25s 混合）。
@@ -80,10 +81,12 @@ world = {
   level, length, finishX,
   bounds: { top:150, bottom:830, zMin:-340, zMax:340 },
   player: { x,y,z, vx,vy,vz, r, fuel, bulk, hp, inv, spraying,
+            oxygen, oxygenLow, breathe,       // 换气：贴水面回氧，潜深耗氧
             totalEaten, combo, comboTimer, overdrive, hitFlash, name },
   rivals: [{ name,x,y,z, vx,vy,vz, r, fuel, bulk, color, skill, spraying, finishTime, totalEaten }],
   foods:  [{ id,type,def,x,y,z,r,bob,eaten }],
   hazards:[{ id,type:'rock'|'filter'|'eel'|'trash'|'jet', x,y,z,r,dmg,vx,vy,vz,... }],
+  surfaceY,                 // 水面高度（sim y，约 250）；水面之上是天空/洞顶
   boss: null | { def,name,x,y,z, hp,hpMax, active,dead, phase,phaseT,
                  mouth:{x,y,z,r}, mouthOpen, suck, ... },
   elapsed, finished, raceOver, eatenCount,

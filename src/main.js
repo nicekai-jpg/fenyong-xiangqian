@@ -23,7 +23,7 @@ const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_L
 const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'gameover', 'victory'];
 
 /* ------------------------------ 选手配置 ------------------------------ */
-const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free' };
+const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
 function loadSettings() {
   try {
     const raw = localStorage.getItem('dsh.swimmer');
@@ -91,6 +91,7 @@ const handlers = {
   onNextLevel() { goNextLevel(); },
   onTitle() { setScene('title'); },
   onToggleMute() { toggleMute(); },
+  onToggleCamera() { toggleCamera(); },
   onQuit() { setScene('title'); },
 };
 const ui = createUI(uiRoot, handlers);
@@ -219,6 +220,17 @@ function goNextLevel() {
   }
 }
 
+/** 视角切换：近景追尾 / 远景全身 */
+function toggleCamera() {
+  game.settings = { ...game.settings, camera: game.settings.camera === 'far' ? 'near' : 'far' };
+  saveSettings(game.settings);
+  const mode = game.settings.camera;
+  ui.setCameraMode?.(mode);
+  ui.toast?.(mode === 'far' ? '视角：远景（看全身）' : '视角：近景（追尾）', 1400);
+  audio.playEvent?.({ type: 'flavor', text: mode === 'far' ? '远景' : '近景' });
+  return mode;
+}
+
 function toggleMute() {
   const m = audio.toggleMute?.();
   game.muted = audio.muted ?? !game.muted;
@@ -285,6 +297,7 @@ function stepSim(dt) {
 /* ------------------------------ 键盘/场景交互 ------------------------------ */
 function handleSceneKeys() {
   if (input.consume('mute')) toggleMute();
+  if (input.consume('camera')) toggleCamera();
 
   if (input.consume('fullscreen')) {
     const el = document.documentElement;
@@ -510,14 +523,15 @@ function writeStatus(dt) {
   statusT = 0.1;
   try {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
-      settings: game.settings, splats: splat.count, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+      settings: game.settings, splats: splat.count,
+      oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, goNextLevel, toggleMute,
+  setScene, startLevel, goNextLevel, toggleMute, toggleCamera,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

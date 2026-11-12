@@ -38,6 +38,38 @@ function toRGB(c) {
 }
 function pick(list) { return list[(Math.random() * list.length) | 0]; }
 
+/* ---- 彩虹/霓虹光谱（预计算，避免每帧 new Color）---- */
+const RAINBOW = (() => {
+  const out = [];
+  const c = new THREE.Color();
+  for (let i = 0; i < 18; i++) {
+    c.setHSL(i / 18, 0.95, 0.62);
+    out.push([c.r, c.g, c.b]);
+    c.setHSL((i + 0.5) / 18, 1.0, 0.80);
+    out.push([c.r, c.g, c.b]);
+  }
+  return out;
+})();
+const PEARL = [[0.92, 0.99, 1.0], [1.0, 0.95, 0.82], [0.84, 1.0, 0.92], [1.0, 0.88, 1.0]];
+const _hslC = new THREE.Color();
+function hslHex(h, s, l) { _hslC.setHSL(((h % 1) + 1) % 1, s, l); return _hslC.getHex(); }
+function rainbow() { return RAINBOW[(Math.random() * RAINBOW.length) | 0]; }
+/** 「又脏又绚烂」：褐色基色 + 彩虹/珠光高光 */
+function sprayColor(o = {}, filthRatio = 0.42) {
+  const r = Math.random();
+  if (r < filthRatio) return Math.random() < 0.55 ? COL.filth : COL.filthDark;
+  if (r < 0.68) return rainbow();
+  if (r < 0.84) return o.overdrive ? COL.gold : COL.acidBright;
+  return PEARL[(Math.random() * PEARL.length) | 0];
+}
+/** 碎块：油膜/珠光 + 脏基色 */
+function sprayChunkColor(o = {}) {
+  const r = Math.random();
+  if (r < 0.55) return Math.random() < 0.5 ? COL.filth : COL.filthDark;
+  if (r < 0.86) return rainbow();
+  return o.overdrive ? COL.gold : COL.acidBright;
+}
+
 export function createVFX(scene, opts = {}) {
   const camera = opts.camera || null;
   let quality = opts.quality === 'low' ? 'low' : 'high';
@@ -308,14 +340,30 @@ export function createVFX(scene, opts = {}) {
     }
   }
 
+  /** 空中彩色 glitter（荧光小火花） */
+  function emitGlitter(x, y, z, n, o = {}) {
+    const cnt = Math.max(0, Math.round(n * (quality === 'low' ? 0.4 : 1)));
+    for (let i = 0; i < cnt; i++) {
+      const a = rand(0, 6.283);
+      spawn({
+        x: x + rand(-30, 30), y: y + rand(-24, 24), z: z + rand(-14, 14),
+        vx: Math.cos(a) * rand(80, 520),
+        vy: Math.sin(a) * rand(60, 460) + (o.vy || 0),
+        vz: -rand(120, 900) + (o.vz || 0),
+        life: rand(0.3, 0.85),
+        s0: rand(3, 8), s1: rand(1.5, 5),
+        color: Math.random() < 0.25 ? COL.white : rainbow(),
+        drag: 0.9, grav: 60, alpha: 1,
+      });
+    }
+  }
+
   function emitSpray(x, y, z, o = {}) {
     const boost = o.power ?? 1;
     const speed = 430 + (o.speed ?? 0) * 0.42 + (o.burst ? 420 : 0);
     const n = Math.round((quality === 'low' ? 5 : 10) * boost);
     for (let i = 0; i < n; i++) {
-      const c = Math.random() < 0.2
-        ? (o.overdrive ? COL.gold : COL.acidBright)
-        : (Math.random() < 0.5 ? COL.filth : COL.filthDark);
+      const c = sprayColor(o);
       spawn({
         x: x + rand(-12, 12),
         y: y + rand(-14, 14),
@@ -344,10 +392,11 @@ export function createVFX(scene, opts = {}) {
         vz: -speed * rand(0.5, 1.0),
         life: rand(0.45, 1.1),
         size: rand(9, 26) * (1 + (o.bulk || 0) * 0.6),
-        color: Math.random() < 0.3 ? COL.acid : COL.filth,
+        color: sprayChunkColor(o),
       });
     }
     if (Math.random() < 0.45) emitBubbles(x, y, z, 2, COL.acidBright, 26);
+    emitGlitter(x, y, z, quality === 'low' ? 0 : 3, { vz: -speed * 0.5 });
     // 持续喷射：每波也甩几颗朝镜头飞，形成“迎面喷来”的尾流压迫感
     const towardChunks = (o.power ?? 1) >= 0.9 ? (quality === 'low' ? 0 : 1) : 0;
     spawnToward(x, y, z, {
@@ -355,7 +404,7 @@ export function createVFX(scene, opts = {}) {
       chunks: towardChunks,
       speed: 1750 + (o.speed ?? 0) * 0.25,
       spread: 46,
-      color: o.overdrive ? COL.gold : undefined,
+      color: undefined,
     });
   }
 
@@ -371,10 +420,10 @@ export function createVFX(scene, opts = {}) {
       case 'sprayStart': {
         const n = quality === 'low' ? 100 : 190;
         const speed = 520 + (o.speed ?? 0) * 0.5;
+        const hue0 = (time * 0.06) % 1;
         for (let i = 0; i < n; i++) {
           const a = rand(0, 6.283), r = rand(0, 1);
-          const c = Math.random() < 0.22 ? (o.overdrive ? COL.gold : COL.acidBright)
-            : (Math.random() < 0.5 ? COL.filth : COL.filthDark);
+          const c = sprayColor(o, 0.36);
           spawn({
             x: x + rand(-20, 20), y: y + rand(-20, 20), z: z + rand(-14, 14),
             vx: Math.cos(a) * r * 520,
@@ -396,10 +445,11 @@ export function createVFX(scene, opts = {}) {
             vz: -speed * rand(0.3, 1.2),
             life: rand(0.6, 1.5),
             size: rand(10, 34),
-            color: Math.random() < 0.25 ? COL.acid : COL.filth,
+            color: sprayChunkColor(o),
           });
         }
         emitBubbles(x, y, z, quality === 'low' ? 20 : 52, COL.acidBright, 60);
+        emitGlitter(x, y, z, quality === 'low' ? 6 : 26, { vy: 120, vz: -speed * 0.4 });
         // ★ 朝镜头甩：液滴 + 大碎块（负 z、变大、近平面淡出）
         spawnToward(x, y, z, {
           n: quality === 'low' ? 26 : 58,
@@ -408,26 +458,28 @@ export function createVFX(scene, opts = {}) {
           spread: 120,
           chunkMin: 10,
           chunkMax: 28,
-          color: o.overdrive ? COL.gold : undefined,
+          color: undefined,
         });
-        // 膨胀冲击波环（两个，不同速度）
-        emitRing({ x, y, z, radius: 520, life: 0.55, color: o.color ?? 0xd8ff8a, alpha: 1 });
-        emitRing({ x, y, z, radius: 300, life: 0.85, color: 0xffffff, alpha: 0.8 });
-        // 更靠镜头的一环：正对镜头炸开，铺满屏幕的“糊脸”冲击
-        emitRing({ x, y, z: z - 300, radius: 1000, life: 0.46, color: o.overdrive ? 0xffd76a : 0xeaffb0, alpha: 0.75 });
-        emitRing({ x, y, z: z - 170, radius: 720, life: 0.34, color: 0xffffff, alpha: 0.6 });
-        emitBall({ x, y, z, radius: 460, life: 0.5, color: o.overdrive ? 0xffd76a : 0xb7ff6a, alpha: 0.6 });
+        // 彩虹冲击波环：3 个不同色相 + 缩圈
+        emitRing({ x, y, z, radius: 540, life: 0.55, color: hslHex(hue0 + 0.13, 0.95, 0.62), alpha: 1 });
+        emitRing({ x, y, z, radius: 360, life: 0.72, color: hslHex(hue0 + 0.45, 0.95, 0.66), alpha: 0.9 });
+        emitRing({ x, y, z, radius: 220, life: 0.9, color: hslHex(hue0 + 0.75, 0.9, 0.76), alpha: 0.75 });
+        // 更靠镜头的一环：正对镜头炸开，铺满屏幕的“糊脸”冲击（彩色）
+        emitRing({ x, y, z: z - 300, radius: 1000, life: 0.46, color: o.overdrive ? 0xffd76a : hslHex(hue0 + 0.58, 1, 0.66), alpha: 0.75 });
+        emitRing({ x, y, z: z - 170, radius: 720, life: 0.34, color: hslHex(hue0 + 0.9, 0.8, 0.85), alpha: 0.62 });
+        emitBall({ x, y, z, radius: 460, life: 0.5, color: hslHex(hue0 + 0.3, 0.9, 0.72), alpha: 0.62 });
         break;
       }
 
       case 'sprayEnd': {
         emitBubbles(x, y, z, quality === 'low' ? 8 : 20, COL.acid, 44);
+        emitGlitter(x, y, z, quality === 'low' ? 0 : 10, { vz: -240 });
         for (let i = 0; i < (quality === 'low' ? 6 : 14); i++) {
           spawn({
             x: x + rand(-16, 16), y: y + rand(-16, 16), z: z + rand(-10, 10),
             vx: rand(-70, 70), vy: rand(-60, 90), vz: -180 * rand(0.3, 1),
             life: rand(0.3, 0.7), s0: rand(10, 22), s1: rand(24, 52),
-            color: COL.filthDark, drag: 1.4, grav: -220,
+            color: Math.random() < 0.4 ? COL.filthDark : rainbow(), drag: 1.4, grav: -220,
           });
         }
         break;
@@ -473,9 +525,11 @@ export function createVFX(scene, opts = {}) {
             x, y, z,
             vx: Math.cos(a) * rand(60, 460), vy: Math.sin(a) * rand(60, 420), vz: rand(-260, 260),
             life: rand(0.25, 0.7), s0: rand(10, 24), s1: rand(24, 70),
-            color: Math.random() < 0.5 ? COL.red : COL.gold, drag: 2.0, grav: -120, alpha: 1,
+            color: Math.random() < 0.45 ? COL.red : (Math.random() < 0.6 ? COL.gold : rainbow()),
+            drag: 2.0, grav: -120, alpha: 1,
           });
         }
+        emitGlitter(x, y, z, quality === 'low' ? 0 : 12, { vy: 160 });
         // 受击溅出碎块（低画质也给几块）
         for (let i = 0; i < (quality === 'low' ? 3 : 9); i++) {
           spawnChunk({
@@ -512,9 +566,10 @@ export function createVFX(scene, opts = {}) {
             x: x + rand(-40, 40), y: y + rand(-40, 40), z: z + rand(-20, 20),
             vx: Math.cos(a) * rand(80, 560), vy: Math.sin(a) * rand(80, 500), vz: rand(-360, 360),
             life: rand(0.25, 0.85), s0: rand(10, 28), s1: rand(30, 100),
-            color: pick([COL.white, COL.gold, COL.acidBright]), drag: 1.6, grav: -40, alpha: 1,
+            color: pick([COL.white, COL.gold, COL.acidBright, rainbow()]), drag: 1.6, grav: -40, alpha: 1,
           });
         }
+        emitGlitter(x, y, z, quality === 'low' ? 0 : 18, { vy: 180 });
         // Boss 受击：碎块 + 二次冲击环，读感更重
         for (let i = 0; i < (quality === 'low' ? 4 : 12); i++) {
           spawnChunk({
@@ -524,7 +579,7 @@ export function createVFX(scene, opts = {}) {
             color: Math.random() < 0.5 ? COL.gold : COL.filth,
           });
         }
-        emitRing({ x, y, z, radius: 300, life: 0.45, color: 0xffe08a, alpha: 0.9 });
+        emitRing({ x, y, z, radius: 300, life: 0.45, color: hslHex(time * 0.11, 1, 0.7), alpha: 0.9 });
         emitRing({ x, y, z, radius: 520, life: 0.3, color: 0xffffff, alpha: 0.6 });
         emitBubbles(x, y, z, 10, COL.gold, 80);
         break;

@@ -26,6 +26,7 @@ const stateExpr = `(() => {
     boss: w && w.boss ? { active: w.boss.active, hp: Math.round(w.boss.hp), hpMax: w.boss.hpMax, dead: w.boss.dead, phase: w.boss.phase } : null,
     result: g.result ? { score: Math.round(g.result.score), rating: g.result.rating?.key, place: g.result.place, time: +g.result.time.toFixed(1), rows: g.result.ranking?.length ?? 0, liters: g.result.stats?.sprayedLiters } : null,
     settings: g.settings || null,
+    oxygen: p ? +p.oxygen.toFixed(1) : null, cameraMode: g.settings?.camera || null,
     fatal: !document.getElementById('fatal')?.hidden,
     uiChars: document.getElementById('ui')?.textContent.length ?? 0,
   };
@@ -95,6 +96,15 @@ const checks = [
     record('  按键后继续前进', b.x > x0 + 200, `x ${x0} → ${b.x}`);
     const splats = await page.eval('window.__dsh.splat ? window.__dsh.splat.count : 0');
     record('  喷射在屏幕上留下污渍', splats > 0, `splats=${splats}`);
+    record('  氧气条有数值', typeof a.oxygen === 'number' && a.oxygen > 0, `oxygen=${a.oxygen}`);
+    // C 切换视角
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' }))`);
+    await page.wait(300);
+    const cam = await page.json(`(() => { const g = window.__dsh.game; return { mode: g.settings.camera, label: document.querySelector('.cam-mode')?.textContent }; })()`);
+    record('  C 键切换视角（far + HUD 标签）', cam.mode === 'far' && cam.label === '远景', JSON.stringify(cam));
+    await page.screenshot(`${OUT}/play-far.png`);
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' }))`);
+    await page.wait(200);
     record('  喷射持续消耗粪能', Math.min(...fuelTrack) < 29, `fuel 序列 ${fuelTrack.join(',')}`);
     record('  仍在 play 场景', b.scene === 'play', b.scene);
     await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); await new Promise((r) => setTimeout(r, 1200)); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); return true; })()`);
@@ -198,6 +208,25 @@ const checks = [
     record('  下水后进入游戏（intro/play）', b.scene === 'intro' || b.scene === 'play', b.scene);
     const kept = await page.eval('window.__dsh.game.settings');
     record('  自定义设置带进游戏', kept && kept.skin === 'deep' && kept.stroke === 'fly', JSON.stringify(kept));
+  })],
+
+
+  ['水面换气', async () => withPage('水面/换气：潜深耗氧、上浮回氧', '?fast=1&screen=play&level=0&sim=100', async (page) => {
+    await page.wait(600);
+    const a = await page.json(stateExpr);
+    record('  world.surfaceY 存在', (await page.eval('Number.isFinite(window.__dsh.game.world.surfaceY)')) === true);
+    record('  水面食物存在', (await page.eval('window.__dsh.game.world.foods.some((f) => f.surface)')) === true);
+    // 潜到深处耗氧
+    await page.eval(`(() => { const g = window.__dsh.game; g.player.y = g.world.bounds.bottom - 60; g.player.oxygen = 80; return true; })()`);
+    await page.wait(2600);
+    const deep = await page.json(stateExpr);
+    record('  潜深后氧气下降', deep.oxygen < 78, `oxygen ${a.oxygen} → ${deep.oxygen}`);
+    // 浮到水面回氧
+    await page.eval(`(() => { const g = window.__dsh.game; g.player.y = g.world.surfaceY + 20; return true; })()`);
+    await page.wait(1500);
+    const up = await page.json(stateExpr);
+    record('  上浮后氧气回升', up.oxygen > deep.oxygen + 5, `oxygen ${deep.oxygen} → ${up.oxygen}`);
+    await page.screenshot(`${OUT}/surface-breathe.png`);
   })],
 
   ['低画质', async () => withPage('低画质模式', '?fast=1&screen=play&sim=300&quality=low', async (page) => {

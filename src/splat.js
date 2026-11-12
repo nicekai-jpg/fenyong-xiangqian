@@ -5,8 +5,8 @@
 // ============================================================================
 const W = 1600;
 const H = 900;
-const MAX_SPLATS = 26;
-const COLORS = ['#5a3a18', '#6b4a20', '#7d5a24', '#4a3a14', '#8a6a2a', '#6f5a1c'];
+const MAX_SPLATS = 20;
+const COLORS = ['#5a3a18', '#6b4a20', '#7d5a24', '#4a3a14', '#8a6a2a', '#6f5a1c', '#c8ff4a', '#6ff3ff', '#ff7ac8', '#a98bff', '#ffd76a'];
 
 export function createSplat(canvas) {
   const ctx = canvas.getContext('2d');
@@ -23,7 +23,7 @@ export function createSplat(canvas) {
   function spawn(x, y, scale, color) {
     const blobs = [];
     const n = 5 + ((Math.random() * 4) | 0);
-    const base = (26 + Math.random() * 34) * scale;
+    const base = (20 + Math.random() * 26) * scale;
     for (let i = 0; i < n; i++) {
       const a = rnd(0, Math.PI * 2);
       const d = rnd(0, base * 0.55);
@@ -46,7 +46,8 @@ export function createSplat(canvas) {
     }
     splats.push({
       x, y, base, color: color || COLORS[(Math.random() * COLORS.length) | 0],
-      blobs, drips, life: 0, maxLife: rnd(3.2, 5.6), alpha: 0.92,
+      hue: Math.random() * 360,
+      blobs, drips, life: 0, maxLife: rnd(3.2, 5.6), alpha: 0.86,
     });
     if (splats.length > MAX_SPLATS) splats.splice(0, splats.length - MAX_SPLATS);
     dirty = true;
@@ -67,10 +68,12 @@ export function createSplat(canvas) {
       case 'spray': {
         if (lowQuality && Math.random() > 0.5) return;
         // 越接近镜头/越快越容易糊屏
-        if (Math.random() > 0.09 + sprayHeat * 0.04) return;
+        if (Math.random() > 0.065 + sprayHeat * 0.03) return;
         const [sx, sy] = project(game, ev.x, ev.y, ev.z);
-        // 往画面边缘偏一点，像溅到镜头上
-        spawn(sx + rnd(-260, 260), sy + rnd(-180, 240), rnd(0.6, 1.35));
+        // 往画面边缘偏一点，像溅到镜头上；别糊住画面中心的主角
+        let ox = sx + rnd(-260, 260), oy = sy + rnd(-180, 240);
+        if (Math.abs(ox - 800) < 260 && Math.abs(oy - 450) < 150) ox += ox > 800 ? 320 : -320;
+        spawn(ox, oy, rnd(0.6, 1.3));
         break;
       }
       case 'sprayStart': {
@@ -126,6 +129,14 @@ export function createSplat(canvas) {
     }
   }
 
+  function blobPath(c, s) {
+    c.beginPath();
+    for (const b of s.blobs) {
+      c.moveTo(s.x + b.dx + b.r, s.y + b.dy);
+      c.ellipse(s.x + b.dx, s.y + b.dy, b.r, b.r * 0.88, (b.dx - b.dy) * 0.01, 0, Math.PI * 2);
+    }
+  }
+
   function drawSplat(c, s, alpha, dt) {
     c.save();
     c.globalAlpha = alpha;
@@ -138,12 +149,36 @@ export function createSplat(canvas) {
     }
     // 2) 主体（所有圆一次填充，避免出现“咖啡杯圈”）
     c.fillStyle = s.color;
-    c.beginPath();
-    for (const b of s.blobs) {
-      c.moveTo(s.x + b.dx + b.r, s.y + b.dy);
-      c.ellipse(s.x + b.dx, s.y + b.dy, b.r, b.r * 0.88, (b.dx - b.dy) * 0.01, 0, Math.PI * 2);
-    }
+    blobPath(c, s);
     c.fill();
+    // 2.1) 彩虹油膜：又脏又绚烂的关键
+    c.save();
+    blobPath(c, s);
+    c.clip();
+    c.globalCompositeOperation = 'screen';
+    c.globalAlpha = alpha * 0.42;
+    const sheen = c.createLinearGradient(s.x - s.base, s.y - s.base, s.x + s.base, s.y + s.base);
+    const hue = s.hue + time * 24;
+    sheen.addColorStop(0, `hsla(${(hue) % 360}, 100%, 60%, .8)`);
+    sheen.addColorStop(0.35, `hsla(${(hue + 80) % 360}, 100%, 62%, .55)`);
+    sheen.addColorStop(0.7, `hsla(${(hue + 170) % 360}, 100%, 64%, .5)`);
+    sheen.addColorStop(1, `hsla(${(hue + 260) % 360}, 100%, 60%, .7)`);
+    c.fillStyle = sheen;
+    c.fillRect(s.x - s.base * 1.6, s.y - s.base * 1.6, s.base * 3.2, s.base * 3.2);
+    c.restore();
+    // 2.2) 彩色 glitter 颗粒
+    c.globalCompositeOperation = 'lighter';
+    for (let g = 0; g < 5; g++) {
+      const b = s.blobs[(Math.random() * s.blobs.length) | 0];
+      const a = Math.random() * Math.PI * 2;
+      const d = b.r * (0.2 + Math.random() * 1.2);
+      c.globalAlpha = alpha * (0.35 + Math.random() * 0.4);
+      c.fillStyle = `hsl(${(s.hue + g * 64 + time * 40) % 360}, 100%, 68%)`;
+      c.beginPath();
+      c.arc(s.x + b.dx + Math.cos(a) * d, s.y + b.dy + Math.sin(a) * d, Math.max(1, b.r * 0.06), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalCompositeOperation = 'source-over';
     // 3) 零星小溅点
     c.globalAlpha = alpha * 0.85;
     for (const b of s.blobs) {
@@ -190,17 +225,19 @@ export function createSplat(canvas) {
   function drawLensDirt(c, spraying, player, dt) {
     if (!spraying) return;
     c.save();
-    c.globalAlpha = 0.10 + Math.sin(time * 18) * 0.02;
-    c.fillStyle = '#9a7a2a';
-    // 边缘一圈淡淡的脏污
-    const g = c.createRadialGradient(W / 2, H / 2, H * 0.32, W / 2, H / 2, H * 0.78);
+    const hueA = (time * 90) % 360;
+    // 边缘一圈彩色油膜 + 脏污
+    c.globalAlpha = 0.12 + Math.sin(time * 18) * 0.03;
+    const g = c.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.8);
     g.addColorStop(0, 'rgba(0,0,0,0)');
-    g.addColorStop(1, 'rgba(120,96,40,0.55)');
+    g.addColorStop(0.7, 'rgba(120,96,40,0.5)');
+    g.addColorStop(1, `hsla(${hueA}, 100%, 60%, 0.55)`);
     c.fillStyle = g;
     c.fillRect(0, 0, W, H);
-    // 速度线
-    c.globalAlpha = 0.22;
-    c.strokeStyle = 'rgba(190,220,120,0.65)';
+    // 彩色速度线
+    c.globalCompositeOperation = 'lighter';
+    c.globalAlpha = 0.3;
+    c.strokeStyle = `hsla(${(hueA + 120) % 360}, 100%, 68%, 0.8)`;
     c.lineWidth = 2;
     const cx = W / 2, cy = H / 2;
     for (let i = 0; i < 18; i++) {
@@ -212,6 +249,19 @@ export function createSplat(canvas) {
       c.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
       c.stroke();
     }
+    // 边缘彩色反光斑
+    c.globalAlpha = 0.16;
+    for (let i = 0; i < 5; i++) {
+      const a = i * 1.7 + time * 1.2;
+      const rr = H * (0.42 + (i % 2) * 0.08);
+      const x = W / 2 + Math.cos(a) * rr * 1.6;
+      const y = H / 2 + Math.sin(a) * rr;
+      c.fillStyle = `hsla(${(hueA + i * 70) % 360}, 100%, 62%, 0.7)`;
+      c.beginPath();
+      c.arc(x, y, 6 + (i % 3) * 3, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.globalCompositeOperation = 'source-over';
     c.restore();
   }
 

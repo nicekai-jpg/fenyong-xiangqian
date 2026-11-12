@@ -15,7 +15,7 @@
 //   * 粒子单个 THREE.Points；污物块 InstancedMesh；灯光 3 盏（含相机补光）；无阴影。
 // ============================================================================
 import { TUNNEL, VIEW } from './config.js';
-import { clamp, clamp01, damp, rand, TAU, mulberry32 } from './util.js';
+import { clamp, clamp01, damp, lerp, rand, TAU, mulberry32 } from './util.js';
 import { createVFX } from './vfx3d.js';
 import { FOODS } from './levels.js';
 
@@ -207,6 +207,79 @@ function texFlow(id) {
   return TEX[key];
 }
 
+/* ---------------------------- 水面程序化贴图（≤256） ---------------------------- */
+function texWaterBase(id) {
+  const key = 'wb' + id;
+  if (TEX[key]) return TEX[key];
+  const cfg = THEMES[id] || THEMES.sewer;
+  const base = '#' + new THREE.Color(cfg.water).getHexString();
+  const hi = '#' + new THREE.Color(cfg.waterHi).getHexString();
+  TEX[key] = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = base;
+    g.fillRect(0, 0, w, h);
+    const rng = mulberry32(id === 'reef' ? 5150 : id === 'abyss' ? 6160 : 7170);
+    // 横向水波
+    for (let i = 0; i < 64; i++) {
+      const y = rng() * h;
+      g.globalAlpha = 0.05 + rng() * 0.14;
+      g.strokeStyle = hi;
+      g.lineWidth = 1 + rng() * 2.4;
+      g.beginPath();
+      for (let x = 0; x <= w; x += 16) {
+        const yy = y + Math.sin(x * 0.05 + i * 1.7) * 3 + Math.sin(x * 0.013 + i) * 5;
+        if (x === 0) g.moveTo(x, yy); else g.lineTo(x, yy);
+      }
+      g.stroke();
+    }
+    // 泡沫/反光点
+    for (let i = 0; i < 90; i++) {
+      g.globalAlpha = 0.1 + rng() * 0.32;
+      g.fillStyle = hi;
+      g.beginPath();
+      g.arc(rng() * w, rng() * h, 1 + rng() * 2.8, 0, TAU);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  });
+  return TEX[key];
+}
+
+function texWaterShimmer(id) {
+  const key = 'ws' + id;
+  if (TEX[key]) return TEX[key];
+  const cfg = THEMES[id] || THEMES.sewer;
+  const hi = '#' + new THREE.Color(cfg.waterHi).getHexString();
+  TEX[key] = canvasTex(256, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const rng = mulberry32(id === 'reef' ? 8181 : id === 'abyss' ? 9191 : 6262);
+    g.strokeStyle = hi;
+    g.shadowColor = hi;
+    g.shadowBlur = 6;
+    // 高光波纹
+    for (let i = 0; i < 26; i++) {
+      g.globalAlpha = 0.10 + rng() * 0.30;
+      g.lineWidth = 1 + rng() * 2;
+      const y = rng() * h;
+      g.beginPath();
+      for (let x = 0; x <= w; x += 18) {
+        const yy = y + Math.sin(x * 0.08 + i * 2.1) * 4;
+        if (x === 0) g.moveTo(x, yy); else g.lineTo(x, yy);
+      }
+      g.stroke();
+    }
+    // 闪光点
+    g.shadowBlur = 10;
+    for (let i = 0; i < 46; i++) {
+      g.globalAlpha = 0.25 + rng() * 0.6;
+      g.fillStyle = '#ffffff';
+      const s = 0.6 + rng() * 2.2;
+      g.fillRect(rng() * w, rng() * h, s, s);
+    }
+    g.globalAlpha = 1;
+  });
+  return TEX[key];
+}
+
 /* ========================================================================== */
 /* 共享几何 + 合并工具                                                         */
 /* ========================================================================== */
@@ -314,7 +387,7 @@ const HAIRS = {
   silver: 0xd6dde0,
 };
 const STROKE_KEYS = ['free', 'breast', 'fly', 'back', 'dog'];
-const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free' };
+const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
 
 function colorNum(v, fb) {
   if (typeof v === 'number' && isFinite(v)) return v;
@@ -335,6 +408,7 @@ function normalizeSettings(src) {
     cap: colorNum(s.cap, colorNum(DEFAULT_SETTINGS.cap, 0x6ff3ff)),
     brief: colorNum(s.brief, colorNum(DEFAULT_SETTINGS.brief, 0xff5a1e)),
     stroke: STROKE_KEYS.indexOf(s.stroke) >= 0 ? s.stroke : DEFAULT_SETTINGS.stroke,
+    camera: s.camera === 'far' ? 'far' : 'near',
   };
 }
 
@@ -595,6 +669,20 @@ function createSwimmer(opts = {}) {
     legR.rotation.set(p.lrx, p.lry, p.lrz);
     body.position.y = Math.sin(t * 2.2 + phase) * 5;
     body.rotation.set(p.bx - (spraying ? 0.05 : 0), p.by, p.bz);
+    // ---- 换气覆盖层：抬头 + 身体起伏（叠加在五种泳姿上，不破坏划水相位）----
+    const br = clamp01(st.breathe ?? 0);
+    if (br > 0.001) {
+      body.rotation.x -= 0.34 * br;                       // 抬头出水
+      body.position.y += Math.sin(t * 5.4 + phase) * 4.5 * br;
+      armL.rotation.x -= 0.22 * br;
+      armR.rotation.x -= 0.22 * br;
+    }
+    // 低氧挣扎：小幅抖动
+    const stg = clamp01(st.struggle ?? 0);
+    if (stg > 0.001) {
+      body.rotation.z += Math.sin(t * 23 + phase) * 0.06 * stg;
+      body.rotation.x += Math.sin(t * 17 + phase * 1.7) * 0.035 * stg;
+    }
     // 体型
     const b = bulk;
     torso.scale.set(1.18 * (1 + 0.42 * b), 1 * (1 + 0.14 * b), 0.86 * (1 + 0.36 * b));
@@ -603,12 +691,22 @@ function createSwimmer(opts = {}) {
     root.scale.setScalar((opts.scale ?? 2.9) * (1 + b * 0.12));
     // 超载/喷射光晕
     const od = st.overdrive > 0 ? 1 : 0;
-    auraMat.opacity = 0.09 + (spraying ? 0.1 : 0) + od * 0.08 + (st.hitFlash ? st.hitFlash * 0.22 : 0);
-    auraMat.color.setHex(st.hitFlash > 0.05 ? 0xff4030 : (spraying ? 0xb7ff6a : 0x8fd7ff));
-    jetGlowMat.opacity = spraying ? 0.75 : 0;
+    auraMat.opacity = 0.09 + (spraying ? 0.12 : 0) + od * 0.08 + (st.hitFlash ? st.hitFlash * 0.22 : 0);
+    jetGlowMat.opacity = spraying ? 0.78 : 0;
     jetGlow.scale.setScalar(spraying ? 92 + Math.sin(t * 35) * 18 : 54);
-    if (od) jetGlowMat.color.setHex(0xffd76a);
-    else if (spraying) jetGlowMat.color.setHex(0xb7ff6a);
+    // 喷射光晕：HSL 循环的彩虹色（又脏又绚烂）
+    if (spraying) {
+      const hue = (t * 0.55) % 1;
+      jetGlowMat.color.setHSL(hue, 0.95, 0.6);
+      auraMat.color.setHSL((hue + 0.45) % 1, 0.85, 0.55);
+    } else if (od) {
+      jetGlowMat.color.setHex(0xffd76a);
+      auraMat.color.setHSL((t * 0.2) % 1, 0.7, 0.6);
+    } else if (st.hitFlash > 0.05) {
+      auraMat.color.setHex(0xff4030);
+    } else {
+      auraMat.color.setHex(0x8fd7ff);
+    }
   }
 
   return {
@@ -817,6 +915,7 @@ const THEMES = {
     hemiSky: 0xb8f09a, hemiGround: 0x2a3a20, hemiI: 0.8,
     sun: 0xe4ffc4, sunI: 0.9,
     accent: 0xb7ff6a, bubble: 0xcaffb0, trash: 0x6b5a34,
+    water: 0x122e14, waterHi: 0xcaff9a, sky: 0x101c0c, skyGlow: 0x86b84a,
     wall: 'sewer', build: buildSewerSegment,
   },
   reef: {
@@ -824,6 +923,7 @@ const THEMES = {
     hemiSky: 0x9fe4ff, hemiGround: 0x0e2c3a, hemiI: 0.70,
     sun: 0xb8f0ff, sunI: 0.88,
     accent: 0x6ff3ff, bubble: 0x9ff2ff, trash: 0x4a7a80,
+    water: 0x062a44, waterHi: 0xc8fbff, sky: 0x061420, skyGlow: 0x8fe4ff,
     wall: 'reef', build: buildReefSegment,
   },
   abyss: {
@@ -831,6 +931,7 @@ const THEMES = {
     hemiSky: 0xd4b0ff, hemiGround: 0x221233, hemiI: 0.70,
     sun: 0xffdf9a, sunI: 0.9,
     accent: 0xffd76a, bubble: 0xd9b8ff, trash: 0x6a4a8a,
+    water: 0x1e0a34, waterHi: 0xf0c8ff, sky: 0x140a20, skyGlow: 0xffd76a,
     wall: 'abyss', build: buildAbyssSegment,
   },
 };
@@ -1024,6 +1125,23 @@ export function createRenderer(canvas) {
   let bossDeadT = 0;
   let gameRef = null;
   let titleX = 900;
+
+  /* ---------------------- 水面 / 视角 / 换气（task-9 新增） ---------------------- */
+  let camMode = 0;              // 0 = near 追尾，1 = far 远景（damped）
+  let camModeTarget = 0;
+  let surfaceRoot = null;       // 水面 + 水面上方布景
+  let waterMesh = null;         // 水面主层（波纹贴图）
+  let waterShimmer = null;      // 水面高光层（叠加）
+  let waterFoamL = null, waterFoamR = null; // 水线泡沫
+  let skyTint = null;           // 水面之上空气层微光
+  let waterTex = null, waterTex2 = null;
+  let waterY = -(TUNNEL.SURFACE ?? 250); // 水面 three y
+  let surfaceProps = [];        // 光柱/拱顶/倒影/月亮（滚动回收）
+  let floaters = null;          // 漂浮物 InstancedMesh
+  let floaterData = [];
+  let floaterGlow = [];         // 漂浮物发光 sprite
+  let wasAboveWater = false;
+  let breatheFxT = 0;
 
   // 玩家模型可重建（自定义外观变化时）：保持 let，其余 parts 引用一律走 player.parts
   let player = createSwimmer({ cap: DEFAULT_SETTINGS.cap, brief: DEFAULT_SETTINGS.brief, skin: DEFAULT_SETTINGS.skin, hair: DEFAULT_SETTINGS.hair, scale: 2.9 });
@@ -1375,7 +1493,7 @@ export function createRenderer(canvas) {
     floorTex = texFlow(cfg.wall);
     floorTex.repeat.set(3, 22);
     floorTex.needsUpdate = true;
-    const floorGeo = new THREE.PlaneGeometry(680, 9000);
+    const floorGeo = new THREE.PlaneGeometry(680, 15000);
     floorGeo.userData.owned = true;
     floorMesh = new THREE.Mesh(floorGeo, new THREE.MeshBasicMaterial({
       map: floorTex, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false,
@@ -1416,6 +1534,7 @@ export function createRenderer(canvas) {
     }
 
     buildAmbience(cfg, root);
+    buildSurface(level);
   }
 
   function buildAmbience(cfg, root) {
@@ -1473,6 +1592,257 @@ export function createRenderer(canvas) {
     root.add(trashMesh);
   }
 
+  /* ========================================================================== */
+  /* 水面 + 水面上方布景（task-9）                                              */
+  /* ========================================================================== */
+  function disposeSurface() {
+    if (surfaceRoot) { scene.remove(surfaceRoot); disposeGroup(surfaceRoot); }
+    surfaceRoot = null;
+    waterMesh = waterShimmer = waterFoamL = waterFoamR = skyTint = null;
+    waterTex = waterTex2 = null;
+    surfaceProps = [];
+    floaters = null;
+    floaterData = [];
+    floaterGlow = [];
+  }
+
+  function buildSurface(level) {
+    disposeSurface();
+    const id = THEMES[themeId] ? themeId : 'sewer';
+    const cfg = THEMES[id];
+    waterY = -(level?.surfaceY ?? gameRef?.world?.surfaceY ?? TUNNEL.SURFACE ?? 250);
+    const root = new THREE.Group();
+    root.frustumCulled = false;
+    surfaceRoot = root;
+    scene.add(root);
+
+    const LEN = 16000, WW = 720;
+
+    // 1) 水面主层：波纹 + 泡沫贴图（半透明，不写深度避免遮挡排序问题）
+    waterTex = texWaterBase(id);
+    waterTex.repeat.set(3, 40);
+    const wg = new THREE.PlaneGeometry(WW, LEN);
+    wg.userData.owned = true;
+    waterMesh = new THREE.Mesh(wg, new THREE.MeshBasicMaterial({
+      map: waterTex, color: 0xffffff, transparent: true, opacity: 0.44,
+      depthWrite: false, side: THREE.DoubleSide,
+    }));
+    waterMesh.rotation.x = -Math.PI / 2;
+    waterMesh.position.set(0, waterY, 3000);
+    waterMesh.frustumCulled = false;
+    root.add(waterMesh);
+
+    // 2) 水面高光层（叠加混合，滚动方向不同）
+    waterTex2 = texWaterShimmer(id);
+    waterTex2.repeat.set(2, 62);
+    const wg2 = new THREE.PlaneGeometry(WW, LEN);
+    wg2.userData.owned = true;
+    waterShimmer = new THREE.Mesh(wg2, new THREE.MeshBasicMaterial({
+      map: waterTex2, color: 0xffffff, transparent: true, opacity: 0.5,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+    }));
+    waterShimmer.rotation.x = -Math.PI / 2;
+    waterShimmer.position.set(0, waterY + 2.5, 3000);
+    waterShimmer.frustumCulled = false;
+    root.add(waterShimmer);
+
+    // 3) 水线泡沫（两侧墙面与水面交界）
+    const foamMat = new THREE.MeshBasicMaterial({
+      color: cfg.waterHi, transparent: true, opacity: 0.75,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+    });
+    const fg = new THREE.BoxGeometry(10, 4, LEN);
+    fg.userData.owned = true;
+    waterFoamL = new THREE.Mesh(fg, foamMat);
+    waterFoamL.position.set(-WW * 0.47, waterY + 3, 3000);
+    waterFoamL.frustumCulled = false;
+    root.add(waterFoamL);
+    waterFoamR = new THREE.Mesh(fg, foamMat);
+    waterFoamR.position.set(WW * 0.47, waterY + 3, 3000);
+    waterFoamR.frustumCulled = false;
+    root.add(waterFoamR);
+
+    // 4) 水面之上的空气层微光（far 视角能看出水面分割）
+    const tg = new THREE.PlaneGeometry(WW, LEN);
+    tg.userData.owned = true;
+    skyTint = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({
+      color: cfg.skyGlow, transparent: true, opacity: 0.1,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    }));
+    skyTint.rotation.x = -Math.PI / 2;
+    skyTint.position.set(0, waterY + 74, 3000);
+    skyTint.frustumCulled = false;
+    root.add(skyTint);
+
+    // 5) 水面之上：按主题的光柱 + 拱形洞顶 + 倒影
+    const airTop = CENTER3 + TR - 20;
+    const shaftH = Math.max(60, airTop - waterY);
+    const shaftCol = id === 'reef' ? 0x9fe4ff : id === 'abyss' ? 0xffd76a : 0xcaffb0;
+    for (let i = 0; i < 3; i++) {
+      const ga = new THREE.CylinderGeometry(16 + i * 8, 78 + i * 26, shaftH, 8, 1, true);
+      ga.userData.owned = true;
+      const m = new THREE.Mesh(ga, new THREE.MeshBasicMaterial({
+        color: shaftCol, transparent: true, opacity: 0.11,
+        blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+      }));
+      m.position.set((i - 1) * 200, waterY + shaftH / 2, 700 + i * 1800);
+      m.rotation.z = (i - 1) * 0.05;
+      root.add(m);
+      surfaceProps.push({ mesh: m, kind: 'shaft', baseOp: 0.11, phase: i * 2.1, span: 5400, x: (i - 1) * 200 });
+    }
+    // 拱形洞顶肋（上半环）
+    const arcGeo = new THREE.TorusGeometry(TR - 46, 9, 4, 20, Math.PI);
+    arcGeo.userData.owned = true;
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(arcGeo, new THREE.MeshBasicMaterial({
+        color: cfg.accent, transparent: true, opacity: 0.16,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      }));
+      m.position.set(0, CENTER3, 600 + i * 1600);
+      root.add(m);
+      surfaceProps.push({ mesh: m, kind: 'arch', span: 4800 });
+    }
+    // 水面倒影光带（ reef 霓虹 / abyss 金光）
+    if (id === 'reef' || id === 'abyss') {
+      const cols = id === 'reef' ? [0xff7ac8, 0x6ff3ff, 0xb7ff6a] : [0xffd76a, 0xd9a0ff, 0xff9a3c];
+      for (let i = 0; i < 3; i++) {
+        const gp = new THREE.PlaneGeometry(90 + i * 26, 1600);
+        gp.userData.owned = true;
+        const m = new THREE.Mesh(gp, new THREE.MeshBasicMaterial({
+          color: cols[i], transparent: true, opacity: 0.16,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false,
+        }));
+        m.rotation.x = -Math.PI / 2;
+        m.position.set((i - 1) * 170, waterY + 4, 900 + i * 1900);
+        root.add(m);
+        surfaceProps.push({ mesh: m, kind: 'reflect', span: 5700, baseOp: 0.16, phase: i * 1.7 });
+      }
+    }
+    // 月亮（reef）
+    if (id === 'reef') {
+      const moon = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texGlow(), color: 0xcfeeff, transparent: true, opacity: 0.85,
+        blending: THREE.AdditiveBlending, depthWrite: false, fog: false,
+      }));
+      moon.scale.set(560, 560, 1);
+      moon.position.set(-300, waterY + 110, 2600);
+      root.add(moon);
+      surfaceProps.push({ mesh: moon, kind: 'moon' });
+    }
+
+    // 6) 漂浮物：浮标 / 垃圾 / 荷叶 / 灯笼 / 烛火（InstancedMesh，1 draw call）
+    const cap = quality === 'low' ? 14 : 26;
+    let fgeo, palette;
+    if (id === 'sewer') {
+      fgeo = geoBox();
+      palette = [0x6b5a34, 0x8a7a3c, 0x3f4a2a, 0x7a6a4a];
+    } else if (id === 'reef') {
+      fgeo = geoSph();
+      palette = [0xff9a3c, 0xff5a4d, 0x6ff3ff, 0xff7ac8];
+    } else {
+      fgeo = geoCyli();
+      palette = [0xffd76a, 0xff9a3c, 0xd9b8ff];
+    }
+    floaters = new THREE.InstancedMesh(fgeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), cap);
+    floaters.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    floaters.frustumCulled = false;
+    root.add(floaters);
+    floaterData = [];
+    const fc = new THREE.Color();
+    for (let i = 0; i < cap; i++) {
+      const d = {
+        x: 400 + Math.random() * 4600,
+        z: (Math.random() * 2 - 1) * 300,
+        phase: Math.random() * TAU,
+        s: id === 'abyss' ? 9 + Math.random() * 6 : 10 + Math.random() * 16,
+        ry: Math.random() * TAU,
+        spin: (Math.random() - 0.5) * 0.8,
+        isTrash: id === 'sewer' && Math.random() < 0.5,
+      };
+      if (d.isTrash) d.s *= 1.6;
+      floaterData.push(d);
+      floaters.setColorAt(i, fc.setHex(palette[i % palette.length]));
+    }
+    if (floaters.instanceColor) floaters.instanceColor.needsUpdate = true;
+    // 发光 sprites 跟随前几个漂浮物（reef 灯笼 / abyss 烛火）
+    if (id !== 'sewer') {
+      const glowN = quality === 'low' ? 2 : 5;
+      for (let i = 0; i < glowN; i++) {
+        const sm = new THREE.SpriteMaterial({
+          map: texGlow(), color: id === 'reef' ? 0xffc870 : 0xffb04a,
+          transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending,
+          depthWrite: false, fog: false,
+        });
+        const sp = new THREE.Sprite(sm);
+        sp.scale.setScalar(id === 'reef' ? 90 : 70);
+        root.add(sp);
+        floaterGlow.push({ sprite: sp, idx: i });
+      }
+    }
+  }
+
+  /** 每帧：水面滚动/闪烁、光柱/拱/月亮/倒影回收、漂浮物随波起伏 */
+  function updateSurface(viewX, dt) {
+    if (!surfaceRoot) return;
+    // surfaceY 可能来自 world（关卡切换/Lead 调整）
+    const wantY = -(gameRef?.world?.surfaceY ?? gameRef?.level?.surfaceY ?? TUNNEL.SURFACE ?? 250);
+    if (Math.abs(wantY - waterY) > 0.5) {
+      waterY = wantY;
+      if (waterMesh) waterMesh.position.y = waterY;
+      if (waterShimmer) waterShimmer.position.y = waterY + 2.5;
+      if (waterFoamL) waterFoamL.position.y = waterY + 3;
+      if (waterFoamR) waterFoamR.position.y = waterY + 3;
+      if (skyTint) skyTint.position.y = waterY + 74;
+    }
+    const z0 = viewX + 3000;
+    if (waterMesh) waterMesh.position.z = z0;
+    if (waterShimmer) waterShimmer.position.z = z0;
+    if (waterFoamL) waterFoamL.position.z = z0;
+    if (waterFoamR) waterFoamR.position.z = z0;
+    if (skyTint) skyTint.position.z = z0;
+    if (waterTex) waterTex.offset.y = -viewX / 520;
+    if (waterTex2) waterTex2.offset.y = -viewX / 340;
+
+    for (let i = 0; i < surfaceProps.length; i++) {
+      const pr = surfaceProps[i];
+      const m = pr.mesh;
+      if (pr.kind === 'moon') { m.position.z = viewX + 2600; continue; }
+      if (pr.kind === 'shaft') {
+        m.position.x = pr.x;
+        if (m.position.z < viewX - 900) m.position.z += pr.span;
+        m.material.opacity = pr.baseOp * (0.7 + Math.sin(time * 1.6 + pr.phase) * 0.3);
+      } else if (pr.kind === 'arch') {
+        if (m.position.z < viewX - 500) m.position.z += pr.span;
+      } else if (pr.kind === 'reflect') {
+        if (m.position.z < viewX - 900) m.position.z += pr.span;
+        m.material.opacity = pr.baseOp * (0.7 + Math.sin(time * 2.1 + pr.phase) * 0.3);
+      }
+    }
+
+    if (floaters && floaterData.length) {
+      const fd = dummy;
+      for (let i = 0; i < floaterData.length; i++) {
+        const d = floaterData[i];
+        if (d.x < viewX - 900) { d.x += 5200; d.z = (Math.random() * 2 - 1) * 300; }
+        d.ry += d.spin * dt;
+        const bob = Math.sin(time * 1.7 + d.phase) * 9;
+        fd.position.set(d.z, waterY + 6 + bob, d.x);
+        fd.rotation.set(Math.sin(time * 1.2 + d.phase) * 0.14, d.ry, Math.cos(time * 1.4 + d.phase) * 0.1);
+        fd.scale.set(d.s, d.isTrash ? d.s * 0.5 : d.s, d.s * (d.isTrash ? 1.6 : 1));
+        fd.updateMatrix();
+        floaters.setMatrixAt(i, fd.matrix);
+      }
+      floaters.instanceMatrix.needsUpdate = true;
+      for (let i = 0; i < floaterGlow.length; i++) {
+        const fg = floaterGlow[i];
+        const d = floaterData[fg.idx];
+        if (!d) continue;
+        fg.sprite.position.set(d.z, waterY + 44 + Math.sin(time * 1.7 + d.phase) * 12, d.x);
+        fg.sprite.material.opacity = 0.4 + Math.sin(time * 2.3 + fg.idx) * 0.15;
+      }
+    }
+  }
+
   /* ------------------------------ 主题每帧更新 ------------------------------ */
   function updateTheme(viewX, dt) {
     if (themeRoot && segments.length) {
@@ -1493,7 +1863,7 @@ export function createRenderer(canvas) {
       }
     }
     if (floorMesh) {
-      floorMesh.position.z = viewX + 3400;
+      floorMesh.position.z = viewX + 4200;
       if (floorTex) floorTex.offset.y = -viewX / 360;
     }
     if (bubblePoints && bubbleData) {
@@ -1537,6 +1907,7 @@ export function createRenderer(canvas) {
       const s = 1 + Math.sin(time * 3) * 0.03;
       finishGroup.scale.set(s, s, 1);
     }
+    updateSurface(viewX, dt);
   }
 
   /* --------------------------------- 相机 --------------------------------- */
@@ -1556,18 +1927,41 @@ export function createRenderer(canvas) {
     }
     const p = w.player;
     const px = p.x ?? 0, py = p.y ?? MIDY, pz = p.z ?? 0;
-    const back = TUNNEL.CAM_BACK, up = TUNNEL.CAM_UP;
-    const ct = game.camTarget;
-    let tx, ty, tz;
-    if (ct && ct.z !== undefined) {
-      tx = ct.z;
-      ty = -(ct.y ?? (py - up));
-      tz = ct.x ?? (px - back);
-    } else {
-      tx = pz * TUNNEL.CAM_LAT;
-      ty = -py + up;
-      tz = px - back;
+
+    // ---- 双视角：near 追尾 / far 远景（0.4s 平滑过渡）----
+    camModeTarget = gameSettings.camera === 'far' ? 1 : 0;
+    camMode = damp(camMode, camModeTarget, 7, dt);
+    const m = camMode;
+    const back = lerp(TUNNEL.CAM_NEAR_BACK ?? TUNNEL.CAM_BACK, TUNNEL.CAM_FAR_BACK ?? 2450, m);
+    const up = lerp(TUNNEL.CAM_NEAR_UP ?? TUNNEL.CAM_UP, TUNNEL.CAM_FAR_UP ?? 430, m);
+    const lat = lerp(TUNNEL.CAM_LAT, 0.42, m);
+    let tx = pz * lat + m * 150;          // far 略侧一点，构图更好看
+    let ty = -py + up;
+    let tz = px - back;
+    // far 视角：玩家贴水面时镜头压在水面下方一点（看得到水面分割/光柱）；
+    // 潜得深时允许抬高看风景，避免整屏被水面糊住。
+    if (m > 0.001) {
+      const sysY = w.surfaceY ?? game.level?.surfaceY ?? (TUNNEL.SURFACE ?? 250);
+      const depth = py - sysY;
+      const nearSurfK = 1 - clamp01((depth - 70) / 170);
+      const uw = waterY - 80;
+      ty = lerp(ty, Math.min(ty, uw), clamp01(nearSurfK * m * 1.6));
     }
+    // near 视角永远不穿出水面（玩家贴水面时镜头卡在水下，避免整屏变成“镜面地板”）
+    if (m < 0.999) ty = lerp(ty, Math.min(ty, waterY - 55), 1 - m);
+    // 不穿出洞顶 / 洞底，并保持在圆形隧道截面内（far 抬高+侧移很容易穿墙）
+    const ceilY = CENTER3 + TR - 26;
+    ty = Math.min(ty, ceilY);
+    ty = Math.max(ty, CENTER3 - TR + 80);
+    const limR = TR - 44;
+    let ddx = tx, ddy = ty - CENTER3;
+    const rr = Math.hypot(ddx, ddy);
+    if (rr > limR) {
+      const k = limR / rr;
+      tx = ddx * k;
+      ty = CENTER3 + ddy * k;
+    }
+    // 地平线参考：水面上方时让镜头略向下压，看得到水面分割
     const lam = TUNNEL.CAM_LAMBDA;
     camera.position.x = damp(camera.position.x, tx, lam, dt);
     camera.position.y = damp(camera.position.y, ty, lam, dt);
@@ -1575,30 +1969,45 @@ export function createRenderer(canvas) {
 
     const boss = w.boss;
     if (boss && boss.active && !boss.dead && boss.mouth) {
-      const m = boss.mouth;
+      const bm = boss.mouth;
       camLookTarget.set(
-        (pz + (m.z ?? 0)) * 0.35,
-        (-py + -(m.y ?? py)) * 0.5 + 40,
-        (px + (m.x ?? px)) * 0.5 + 120,
+        (pz + (bm.z ?? 0)) * 0.35,
+        (-py + -(bm.y ?? py)) * 0.5 + 40,
+        (px + (bm.x ?? px)) * 0.5 + 120,
       );
     } else {
-      camLookTarget.set(pz * 0.5, -py + 60, px + 620);
+      // far 视角：注视点抬向水面、往前伸，能看到整个人+水面+前方隧道
+      camLookTarget.set(
+        pz * 0.5 + m * 120,
+        -py + lerp(60, 46, m),
+        px + lerp(620, 1450, m),
+      );
     }
     camLook.lerp(camLookTarget, 1 - Math.exp(-6 * dt));
     camera.lookAt(camLook);
 
     if (shake > 0.001) {
-      const s = shake * 0.5;
-      camera.position.x += (Math.random() * 2 - 1) * 9 * s;
-      camera.position.y += (Math.random() * 2 - 1) * 9 * s;
-      camera.rotation.z += (Math.random() * 2 - 1) * 0.006 * s;
+      const sh = shake * 0.5;
+      camera.position.x += (Math.random() * 2 - 1) * 9 * sh;
+      camera.position.y += (Math.random() * 2 - 1) * 9 * sh;
+      camera.rotation.z += (Math.random() * 2 - 1) * 0.006 * sh;
       shake = Math.max(0, shake - dt * 4.2 * (1 + shake));
     }
-    const sprayFov = p.spraying ? (TUNNEL.FOV_SPRAY - TUNNEL.FOV) : 0;
-    const targetFov = TUNNEL.FOV + sprayFov + fovKick;
+    // FOV：far 更广（64）；喷射再拉伸
+    const baseFov = lerp(TUNNEL.FOV, 64, m);
+    const sprayFov = p.spraying ? lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m) : 0;
+    const targetFov = baseFov + sprayFov + fovKick;
     fovKick = Math.max(0, fovKick - dt * 26);
     camera.fov = damp(camera.fov, targetFov, 6, dt);
     camera.updateProjectionMatrix();
+
+    // 风格雾：far 拉远后要放宽，否则人物被雾吃掉
+    if (themeCfg) {
+      scene.fog.near = lerp(themeCfg.fogNear, themeCfg.fogNear * 2.4, m);
+      scene.fog.far = lerp(themeCfg.fogFar, themeCfg.fogFar * 1.85, m);
+    }
+    rimLight.position.set(camera.position.x, camera.position.y + 200, camera.position.z + 520);
+
     updateTheme(px, dt);
   }
 
@@ -1618,14 +2027,55 @@ export function createRenderer(canvas) {
     const stroke = gameSettings.stroke;
     player.group.rotation.x = clamp(vy * 0.00034, -0.22, 0.22) + strokePitch(stroke);
     player.group.rotation.z = clamp(-vz * 0.0004, -0.4, 0.4);
+
+    // ---- 水面 / 换气（surfaceY 来自 world，兜底 level/TUNNEL）----
+    const sysY = w.surfaceY ?? game.level?.surfaceY ?? (TUNNEL.SURFACE ?? 250);
+    const surfY3 = -sysY;
+    const nearSurf = (p.y ?? MIDY) < sysY + 70;
+    let breathe = 0;
+    if (typeof p.breathe === 'number') breathe = clamp01(p.breathe);
+    else if (p.breathe) breathe = 1;
+    else if (nearSurf) breathe = 0.5 + 0.5 * Math.sin(time * 2.2); // 贴水面时自然浮沉换气
+    const oxy = typeof p.oxygen === 'number' ? p.oxygen : 100;
+    const struggle = oxy < 25 ? clamp01((25 - oxy) / 25) : 0;
+
     player.update(time, {
       bulk: playerBulk,
       spraying: !!p.spraying,
       overdrive: p.overdrive ?? 0,
       hitFlash: clamp01((p.hitFlash ?? 0) / 0.25),
       stroke,
+      breathe,
+      struggle,
       dt,
     });
+
+    // 呼气水花 / 气泡（头部位置近似：身体中心 + 前进方向偏移）
+    breatheFxT -= dt;
+    if ((breathe > 0.25 || nearSurf) && breatheFxT <= 0) {
+      breatheFxT = 0.1 + Math.random() * 0.12;
+      const hx = (p.z ?? 0) + rand(-18, 18);
+      const hz = (p.x ?? 0) + 225;
+      const hy = -(p.y ?? MIDY) + 62;
+      vfx.emit('bubbles', {
+        x: hx, y: Math.min(hy, surfY3 + 30), z: hz,
+        n: 2, color: 0xdfffe8, spread: 16,
+      });
+      if (breathe > 0.6 && Math.random() < 0.5) {
+        vfx.emit('burst', {
+          x: hx, y: Math.min(hy, surfY3 + 20), z: hz,
+          n: 5, power: 160, color: 0xe8fff2,
+        });
+      }
+    }
+    // 穿越水面：水花 + 轻微震屏
+    const aboveNow = (p.y ?? MIDY) < sysY;
+    if (aboveNow !== wasAboveWater) {
+      wasAboveWater = aboveNow;
+      vfx.emit('burst', { x: p.z ?? 0, y: surfY3, z: p.x ?? 0, n: 28, power: 300, color: 0xd8fff0 });
+      vfx.emit('bubbles', { x: p.z ?? 0, y: surfY3, z: (p.x ?? 0) + 40, n: 10, color: 0xffffff, spread: 46 });
+      addShake(0.14);
+    }
   }
 
   /* -------------------------------- 对手 --------------------------------- */
@@ -1970,8 +2420,9 @@ export function createRenderer(canvas) {
           overdrive: od,
           color: od ? 0xffd76a : 0xeaffb0,
         });
-        // 短促闪白 + 更狠的 FOV 拉伸/震屏
-        flash(0xf4ffe8, 0.34);
+        // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏
+        const flashCols = [0xc8ffe8, 0xffd8f0, 0xd8f0ff, 0xeaffd8, 0xfff0c8];
+        flash(flashCols[Math.floor(time * 9) % flashCols.length], 0.36);
         addShake(1.3);
         fovKick = 12;
         break;
@@ -2048,15 +2499,21 @@ export function createRenderer(canvas) {
     }
     titleX = 900;
     shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0;
+    camMode = game?.settings?.camera === 'far' ? 1 : 0;
+    camModeTarget = camMode;
+    wasAboveWater = false;
+    breatheFxT = 0;
     camLook.set(0, CENTER3 + 60, 900);
     previewRoot.visible = false;
     vfx.reset();
     if (game?.world?.player) {
       const p = game.world.player;
       const ct = game.camTarget;
-      const tx = ct?.z ?? (p.z ?? 0) * TUNNEL.CAM_LAT;
-      const ty = -(ct?.y ?? ((p.y ?? MIDY) - TUNNEL.CAM_UP));
-      const tz = ct?.x ?? ((p.x ?? 0) - TUNNEL.CAM_BACK);
+      const back0 = camMode > 0.5 ? (TUNNEL.CAM_FAR_BACK ?? 2450) : TUNNEL.CAM_BACK;
+      const up0 = camMode > 0.5 ? (TUNNEL.CAM_FAR_UP ?? 430) : TUNNEL.CAM_UP;
+      const tx = (ct?.z ?? (p.z ?? 0) * TUNNEL.CAM_LAT) + camMode * 150;
+      const ty = Math.min(CENTER3 + TR - 26, -(ct?.y ?? ((p.y ?? MIDY) - up0)));
+      const tz = (p.x ?? 0) - back0;
       camera.position.set(tx, ty, tz);
       camLook.set((p.z ?? 0) * 0.5, -(p.y ?? MIDY) + 60, (p.x ?? 0) + 620);
       camera.lookAt(camLook);
@@ -2134,5 +2591,7 @@ export function createRenderer(canvas) {
     camera, scene, renderer, vfx,
     draw, handleEvent, reset, setQuality, resize, project,
     get quality() { return quality; },
+    get camMode() { return camMode; },
+    get surfaceRoot() { return surfaceRoot; },
   };
 }

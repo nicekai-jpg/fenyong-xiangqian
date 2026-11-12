@@ -24,7 +24,7 @@ function makeGame(levelIndex) {
 
 const KNOWN_EVENTS = new Set(['eat', 'combo', 'spray', 'sprayStart', 'sprayEnd', 'hurt', 'death',
   'rivalSpray', 'rivalEat', 'rivalFinish', 'bossIntro', 'bossPhase', 'bossHit', 'bossDrop',
-  'toiletJet', 'bossDown', 'finish', 'flavor']);
+  'toiletJet', 'bossDown', 'finish', 'flavor', 'breath']);
 
 /** 3D 笨 bot：横向/纵向追最近的食物，粪能够就喷 */
 function botInput(game, spray = true) {
@@ -198,6 +198,30 @@ test('Boss 战：触发、掉血、打死、结算', () => {
   assert.ok(w.boss.dead, `Boss 没被打死，血量 ${w.boss.hp.toFixed(0)}`);
   assert.ok(down, '没抛 bossDown 事件');
   assert.ok(game.result, 'Boss 死后没结算');
+});
+
+test('水面与换气：贴水面回氧、潜深耗氧、氧气有限', () => {
+  const game = makeGame(0);
+  const w = game.world, p = w.player;
+  assert.ok(Number.isFinite(w.surfaceY), 'world 缺 surfaceY');
+  assert.ok(p.oxygen > 0, '玩家缺氧气');
+  assert.ok(w.foods.some((f) => f.surface), '没有水面食物');
+  // 潜到深处 → 氧气下降
+  p.y = w.bounds.bottom - 40;
+  p.oxygen = 80;
+  run(game, 5, { input: () => ({ axisX: 0, axisY: 0, spray: false }) });
+  const deep = p.oxygen;
+  assert.ok(deep < 80, `潜深 5 秒氧气没降: ${deep.toFixed(1)}`);
+  // 浮到水面 → 氧气回升、触发换气事件
+  p.y = w.surfaceY + 30;
+  let breath = false;
+  for (let i = 0; i < 60 * 4; i++) {
+    updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+    for (const ev of game.events) if (ev.type === 'breath') breath = true;
+    game.events.length = 0;
+  }
+  assert.ok(p.oxygen > deep, `浮到水面氧气没回升: ${p.oxygen.toFixed(1)}`);
+  assert.ok(breath, '没有触发 breath 换气事件');
 });
 
 test('对手 AI 会向前游并吃食（10 秒推进 > 900px）', () => {

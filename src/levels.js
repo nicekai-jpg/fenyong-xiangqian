@@ -47,6 +47,7 @@ export const LEVELS = [
     length: 26000,
     parTime: 38,
     water: { top: 132, bottom: 838 },
+    surfaceY: 250,
     bgm: 'race1',
     seed: 20261111,
     foodRate: 1 / 108,        // 每 108px 生成一个食物的概率基准
@@ -87,6 +88,7 @@ export const LEVELS = [
     length: 32000,
     parTime: 46,
     water: { top: 132, bottom: 838 },
+    surfaceY: 235,
     bgm: 'race2',
     seed: 77123,
     foodRate: 1 / 100,
@@ -126,6 +128,7 @@ export const LEVELS = [
     length: 24000,
     parTime: 52,
     water: { top: 132, bottom: 838 },
+    surfaceY: 265,
     bgm: 'race3',
     seed: 995511,
     foodRate: 1 / 96,

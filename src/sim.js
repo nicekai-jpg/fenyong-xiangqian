@@ -142,6 +142,7 @@ export function createWorld(level) {
     level,
     length: level.length,
     finishX: level.length - 260,
+    surfaceY: level.surfaceY ?? TUNNEL.SURFACE,
     bounds,
     rng,
     foods: [],
@@ -159,7 +160,7 @@ export function createWorld(level) {
 
   world.player = {
     x: PHYS.PLAYER_X0,
-    y: midY + 40,
+    y: (level.surfaceY ?? TUNNEL.SURFACE) + 90,
     z: 0,
     vx: 0, vy: 0, vz: 0,
     r: PHYS.PLAYER_R,
@@ -178,6 +179,10 @@ export function createWorld(level) {
     overdrive: 0,
     hitFlash: 0,
     lastHitSrc: null,
+    oxygen: TUNNEL.OXYGEN_MAX,
+    oxygenLow: false,
+    breathe: false,
+    breathT: 0,
     name: '你',
   };
 
@@ -231,9 +236,13 @@ export function createWorld(level) {
       if (!food) continue;
       const fx = x + rng.range(-46, 46) + c * 46;
       const fr = food.r * rng.range(0.92, 1.1);
-      let fy = clamp(center.y + rng.range(-80, 80), bounds.top + 80, bounds.bottom - 80);
+      // 约 36% 的食物飘在水面上（好换气、好抢），其余在水下
+      const onSurface = rng() < 0.36;
+      let fy = onSurface
+        ? world.surfaceY + rng.range(4, 46)
+        : clamp(center.y + rng.range(-80, 80), bounds.top + 80, bounds.bottom - 80);
       let fz = clamp(center.z + rng.range(-80, 80), bounds.zMin + 60, bounds.zMax - 60);
-      if (!isFoodSpotClear(world, fx, fy, fz, fr)) {
+      if (!onSurface && !isFoodSpotClear(world, fx, fy, fz, fr)) {
         fy = center.y;
         fz = center.z;
       }
@@ -243,6 +252,7 @@ export function createWorld(level) {
         def: food,
         x: fx, y: fy, z: fz, r: fr,
         bob: rng.range(0, TAU),
+        surface: onSurface,
         eaten: false,
       });
     }
@@ -453,6 +463,35 @@ function updatePlayer(game, input, dt) {
   p.stun = Math.max(0, (p.stun ?? 0) - dt);
   p.bulk = Math.max(0, p.bulk - TUNING.bulkDecay * dt); // 消化：体型会缓慢消退
   p.r = PHYS.PLAYER_R * (1 + PHYS.BULK_RADIUS * p.bulk);
+
+  // —— 氧气 / 换气：贴着水面才能换气，潜太深会耗氧 ——
+  const surfaceY = w.surfaceY ?? TUNNEL.SURFACE;
+  const nearSurface = p.y < surfaceY + TUNNEL.OXYGEN_NEAR;
+  const wasLow = p.oxygenLow;
+  if (nearSurface) {
+    p.oxygen = Math.min(TUNNEL.OXYGEN_MAX, p.oxygen + TUNNEL.OXYGEN_REFILL * dt);
+    p.breathe = true;
+    p.breathT += dt;
+    if (p.breathT >= 1.7) {
+      p.breathT = 0;
+      game.events.push({ type: 'breath', x: p.x, y: p.y, z: p.z });
+    }
+  } else {
+    p.breathe = false;
+    p.breathT = 0;
+    p.oxygen = Math.max(0, p.oxygen - TUNNEL.OXYGEN_DRAIN * dt);
+  }
+  p.oxygenLow = p.oxygen < 25;
+  if (p.oxygenLow && !wasLow) {
+    game.events.push({ type: 'flavor', text: '氧气不足！快浮上去换气（水面有氧气条）' });
+  }
+  if (p.oxygen <= 0) {
+    p.hp = Math.max(0, p.hp - TUNNEL.DROWN_DPS * dt);
+    if (p.hp <= 0 && !game.dead) {
+      game.dead = true;
+      game.events.push({ type: 'death', x: p.x, y: p.y, z: p.z });
+    }
+  }
 
   const bulk = p.bulk;
   const control = p.stun > 0 ? TUNING.stunControl : 1;
@@ -1343,11 +1382,13 @@ function sanitize(game) {
   if (!Number.isFinite(p.fuel)) p.fuel = 0;
   if (!Number.isFinite(p.bulk)) p.bulk = 0;
   if (!Number.isFinite(p.hp)) p.hp = 0;
+  if (!Number.isFinite(p.oxygen)) p.oxygen = TUNNEL.OXYGEN_MAX;
   if (!Number.isFinite(game.time)) game.time = 0;
   if (!Number.isFinite(game.score)) game.score = 0;
   p.fuel = clamp(p.fuel, 0, PHYS.FUEL_MAX);
   p.bulk = clamp(p.bulk, 0, PHYS.BULK_MAX);
   p.hp = clamp(p.hp, 0, PHYS.HP_MAX);
+  p.oxygen = clamp(p.oxygen, 0, TUNNEL.OXYGEN_MAX);
   p.x = Math.max(120, p.x);
   p.y = clamp(p.y, b.top + p.r, b.bottom - p.r);
   p.z = clamp(p.z, b.zMin + p.r, b.zMax - p.r);

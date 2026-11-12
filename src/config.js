@@ -93,6 +93,16 @@ export const TUNNEL = {
   CAM_LAMBDA: 5.0,      // 相机平滑系数
   FOV: 60,              // 基础视野
   FOV_SPRAY: 72,        // 喷射时视野（拉伸速度感）
+  SURFACE: 250,         // 默认水面高度（y 越小越靠上）
+  OXYGEN_MAX: 100,      // 氧气
+  OXYGEN_NEAR: 70,      // 离水面多近算“能换气”
+  OXYGEN_REFILL: 46,    // 换气回氧速度 /s
+  OXYGEN_DRAIN: 2.2,    // 水下耗氧 /s
+  DROWN_DPS: 5,         // 没氧后的掉血 /s
+  CAM_FAR_BACK: 2050,   // 远景视角：相机更远
+  CAM_FAR_UP: 390,
+  CAM_NEAR_BACK: 1100,
+  CAM_NEAR_UP: 150,
 };
 
 /** 摄像机 */

@@ -12,6 +12,7 @@ const KEY_MAP = {
   KeyM: 'mute', KeyR: 'restart',
   Enter: 'confirm', NumpadEnter: 'confirm',
   KeyF: 'fullscreen',
+  KeyC: 'camera',
 };
 
 export function createInput(win, canvas) {

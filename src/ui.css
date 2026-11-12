@@ -1403,3 +1403,12 @@
 .cust-actions { display: flex; align-items: center; justify-content: space-between; margin-top: calc(var(--u) * 22); }
 .cust-note { font-size: calc(var(--u) * 10); letter-spacing: .18em; color: rgba(244, 239, 227, .35); }
 .cust-btns { display: flex; gap: calc(var(--u) * 12); }
+
+/* ======================================================= OXYGEN / CAMERA */
+.hud-oxygen .o2-bar { background: rgba(111, 243, 255, .12); }
+.hud-oxygen .o2-fill { background: linear-gradient(90deg, #6ff3ff, #7affd6); box-shadow: 0 0 calc(var(--u) * 8) rgba(111, 243, 255, .45); }
+.hud-oxygen .o2-num { color: #9feaff; font-size: calc(var(--u) * 12); min-width: calc(var(--u) * 26); text-align: right; }
+.hud-oxygen.low .o2-num { color: #ff8b7a; }
+.hud-oxygen.low .o2-fill { background: linear-gradient(90deg, #ff5a4d, #ffb066); animation: o2blink .55s steps(2, end) infinite; }
+@keyframes o2blink { 50% { opacity: .35; } }
+.cam-mode { color: rgba(255, 215, 106, .9); }

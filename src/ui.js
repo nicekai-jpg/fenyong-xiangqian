@@ -289,6 +289,11 @@ export function createUI(root, handlers = {}) {
             <div class="thin-bar hp-bar"><i class="thin-fill hp-fill"></i></div>
             <span class="hp-num mono">${PHYS.HP_MAX}</span>
           </div>
+          <div class="hud-row hud-sub hud-oxygen">
+            <span class="hud-mini-label">O₂</span>
+            <div class="thin-bar o2-bar"><i class="thin-fill o2-fill"></i></div>
+            <span class="o2-num mono">100</span>
+          </div>
           <div class="hud-corner"></div>
         </section>
 
@@ -324,6 +329,7 @@ export function createUI(root, handlers = {}) {
           <div class="right-rows">
             <div class="right-row"><span>用时 <em>TIME</em></span><b class="time-num mono">0:00.0</b></div>
             <div class="right-row"><span>名次 <em>RANK</em></span><b class="place-num mono">1 / ${(w?.rivals?.length ?? 0) + 1}</b></div>
+            <div class="right-row"><span>视角 <em>CAM</em></span><b class="cam-mode mono">近景</b></div>
           </div>
         </section>
 
@@ -352,7 +358,8 @@ export function createUI(root, handlers = {}) {
           <div class="hint-row"><kbd>←</kbd><kbd>→</kbd><span>左右游</span></div>
           <div class="hint-row"><kbd>↑</kbd><kbd>↓</kbd><span>上浮下潜</span></div>
           <div class="hint-row"><kbd class="wide">空格</kbd><span>按住喷射</span></div>
-          <div class="hint-row"><kbd>P</kbd><kbd>Esc</kbd><span>暂停</span><kbd>M</kbd><span>静音</span></div>
+          <div class="hint-row"><kbd>C</kbd><span>切换视角</span><kbd>M</kbd><span>静音</span></div>
+          <div class="hint-row"><kbd>P</kbd><kbd>Esc</kbd><span>暂停</span></div>
         </div>
       </div>
 
@@ -372,6 +379,10 @@ export function createUI(root, handlers = {}) {
       fuelSegs: Array.from(screen.querySelectorAll('.fuel-segs i')),
       hpFill: screen.querySelector('.hp-fill'),
       hpNum: screen.querySelector('.hp-num'),
+      o2Fill: screen.querySelector('.o2-fill'),
+      o2Num: screen.querySelector('.o2-num'),
+      o2Row: screen.querySelector('.hud-oxygen'),
+      camLabel: screen.querySelector('.cam-mode'),
       bulkPanel: screen.querySelector('.hud-bulk'),
       bulkFill: screen.querySelector('.bulk-fill'),
       bulkPct: screen.querySelector('.bulk-pct'),
@@ -443,6 +454,24 @@ export function createUI(root, handlers = {}) {
         h.hpNum.textContent = Math.max(0, Math.round(p.hp));
         h.fuelPanel.classList.toggle('hurt', hpRound < 35);
         c.hp = hpRound;
+      }
+    }
+
+    /* ---- 氧气 / 换气 ---- */
+    if (typeof p.oxygen === 'number') {
+      const o2 = clamp(Math.round(p.oxygen), 0, 100);
+      if (o2 !== c.o2) {
+        h.o2Fill.style.width = o2 + '%';
+        h.o2Num.textContent = o2;
+        h.o2Row.classList.toggle('low', o2 < 25);
+        c.o2 = o2;
+      }
+    }
+    if (h.camLabel) {
+      const cam = (game.settings && game.settings.camera) || 'near';
+      if (cam !== c.cam) {
+        h.camLabel.textContent = cam === 'far' ? '远景' : '近景';
+        c.cam = cam;
       }
     }
 
@@ -583,6 +612,7 @@ export function createUI(root, handlers = {}) {
     box.appendChild(mkBtn('btn-primary', '<span class="btn-main">继续游戏</span><span class="btn-sub mono">RESUME</span>', () => call('onResume')));
     box.appendChild(mkBtn('', '<span class="btn-main">重开本关</span><span class="btn-sub mono">RESTART</span>', () => call('onRestart')));
     box.appendChild(mkBtn('', '<span class="btn-main">回到标题</span><span class="btn-sub mono">TITLE</span>', () => call('onTitle')));
+    box.appendChild(mkBtn('', '<span class="btn-main">切换视角</span><span class="btn-sub mono">CAMERA · C</span>', () => call('onToggleCamera')));
     box.appendChild(mkBtn('', muteMarkup(), () => call('onToggleMute')));
   }
 
