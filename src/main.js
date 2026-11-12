@@ -1,0 +1,479 @@
+// ============================================================================
+// main.js —— 引导、主循环、场景状态机、模块间集成（Lead 维护）
+// 依赖契约见 docs/ARCH.md。所有跨模块通信只走 game / game.events / handlers。
+// ============================================================================
+import { VIEW, WATER, PHYS, CAM, PALETTE, SCORE } from './config.js';
+import { clamp, formatTime } from './util.js';
+import { createInput } from './input.js';
+import { createRenderer } from './render.js';
+import { createVFX } from './vfx.js';
+import { createAudio } from './audio.js';
+import { createUI } from './ui.js';
+import { createWorld, updateSim } from './sim.js';
+import { LEVELS, getLevel } from './levels.js';
+
+/* ------------------------------ 启动环境 ------------------------------ */
+const canvas = document.getElementById('game');
+const uiRoot = document.getElementById('ui');
+const params = new URLSearchParams(location.search);
+
+const SCENES = ['boot', 'title', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'gameover', 'victory'];
+
+const game = {
+  scene: 'boot',
+  sceneT: 0,
+  levelIndex: 0,
+  level: LEVELS[0],
+  world: null,
+  player: null,
+  time: 0,
+  score: 0,
+  progress: 0,
+  camTarget: { x: 0, y: 0 },
+  camera: { x: 0, y: 0, shake: 0, zoom: 1 },
+  events: [],
+  stats: {},
+  flags: { bossIntro: false, bossDown: false },
+  result: null,
+  dead: false,
+  muted: false,
+  campaign: { cleared: [], totalScore: 0 },
+  quality: params.get('quality') || 'high',
+};
+
+/* ------------------------------ 模块实例 ------------------------------ */
+const audio = createAudio();
+const renderer = createRenderer(canvas);
+const vfx = createVFX();
+const input = createInput(window, canvas);
+
+const handlers = {
+  onStartLevel(i) { audio.unlock(); startLevel(i); },
+  onResume() { setScene('play'); },
+  onRestart() { startLevel(game.levelIndex); },
+  onNextLevel() { goNextLevel(); },
+  onTitle() { setScene('title'); },
+  onToggleMute() { toggleMute(); },
+  onQuit() { setScene('title'); },
+};
+const ui = createUI(uiRoot, handlers);
+
+/* ------------------------------ 场景机 ------------------------------ */
+function setScene(name) {
+  if (!SCENES.includes(name)) name = 'play';
+  game.scene = name;
+  game.sceneT = 0;
+  input.setEnabled(true);
+  try {
+    switch (name) {
+      case 'boot':
+        ui.showBoot?.();
+        break;
+      case 'title':
+        audio.startMusic?.('title');
+        ui.showTitle?.();
+        break;
+      case 'intro':
+        ui.showIntro?.(game.level);
+        break;
+      case 'play':
+        renderer.reset?.(game);
+        ui.showPlay?.(game);
+        audio.startMusic?.(game.level.bgm ?? 'race1');
+        break;
+      case 'pause':
+        ui.showPause?.(game);
+        audio.setIntensity?.(0.2);
+        break;
+      case 'bossIntro':
+        ui.showBossIntro?.(game.world?.boss, game.level);
+        audio.setIntensity?.(1);
+        break;
+      case 'bossDown':
+        ui.showBossDown?.(game);
+        audio.stopMusic?.();
+        audio.playEvent?.({ type: 'bossDown' });
+        break;
+      case 'results':
+        // Boss 战走 bossDown 分支时不会经过 stepSim 的 recordCampaign，这里兜底记一次
+        if (game.result) recordCampaign(game.result);
+        ui.showResults?.(game.result, game);
+        audio.stopMusic?.();
+        break;
+      case 'gameover':
+        ui.showGameOver?.(game);
+        audio.stopMusic?.();
+        audio.playEvent?.({ type: 'gameover' });
+        break;
+      case 'victory':
+        ui.showVictory?.(game);
+        audio.stopMusic?.();
+        audio.playEvent?.({ type: 'victory' });
+        break;
+    }
+  } catch (err) {
+    console.error('[setScene]', name, err);
+  }
+}
+
+/** 开一关：重建世界，进入开场卡 */
+function startLevel(index) {
+  const level = getLevel(index);
+  game.levelIndex = level.index ?? index;
+  game.level = level;
+  game.world = createWorld(level);
+  game.player = game.world.player;
+  game.time = 0;
+  game.score = 0;
+  game.progress = 0;
+  game.stats = { eaten: 0, sprayedLiters: 0, maxCombo: 0, hits: 0, foodsByType: {}, sprayScore: 0 };
+  game.events.length = 0;
+  game.flags = { bossIntro: false, bossDown: false };
+  game.result = null;
+  game.dead = false;
+  game.camera = { x: 0, y: 0, shake: 0, zoom: 1 };
+  game.camTarget = {
+    x: Math.max(0, game.player.x - VIEW.W * CAM.LOOK_AHEAD),
+    y: game.player.y - VIEW.H * 0.52,
+  };
+  vfx.reset?.();
+  renderer.reset?.(game);
+  ui.setHUDVisible?.(false);
+  setScene('intro');
+  return level;
+}
+
+/** 记录通关成绩（victory 界面按 campaign.cleared 渲染三关战绩） */
+function recordCampaign(result) {
+  if (!result) return;
+  if (!Array.isArray(game.campaign.cleared)) game.campaign.cleared = [];
+  const idx = result.levelIndex ?? game.levelIndex;
+  const cleared = game.campaign.cleared;
+  const prev = cleared.find((r) => r && r.levelIndex === idx);
+  const rec = {
+    levelIndex: idx,
+    levelId: result.levelId,
+    time: result.time,
+    rating: result.rating,
+    score: result.score,
+    place: result.place,
+    totalRacers: result.totalRacers,
+  };
+  if (prev) {
+    game.campaign.totalScore -= prev.score || 0;
+    Object.assign(prev, rec);
+  } else {
+    cleared.push(rec);
+  }
+  game.campaign.totalScore = Math.max(0, (game.campaign.totalScore || 0) + (result.score || 0));
+}
+
+function goNextLevel() {
+  const next = game.levelIndex + 1;
+  if (next < LEVELS.length) {
+    startLevel(next);
+  } else {
+    setScene('victory');
+  }
+}
+
+function toggleMute() {
+  const m = audio.toggleMute?.();
+  game.muted = audio.muted ?? !game.muted;
+  ui.setMuted?.(game.muted);
+  return m;
+}
+
+/* ------------------------------ 事件分发 ------------------------------ */
+function flushEvents() {
+  if (!game.events || game.events.length === 0) return;
+  const evs = game.events;
+  game.events = [];
+  for (let i = 0; i < evs.length; i++) {
+    const ev = evs[i];
+    try {
+      audio.playEvent?.(ev);
+      renderer.handleEvent?.(ev);
+      ui.handleEvent?.(ev);
+      if (ev.type === 'spray') {
+        // 喷射升数由 sim 统计（game.stats.sprayLiters），这里不要重复累加
+      } else if (ev.type === 'combo') {
+        game.stats.sprayScore = (game.stats.sprayScore ?? 0) + ev.n;
+      } else if (ev.type === 'eat') {
+        // HUD 由 ui.update 读取 game.stats / player
+      }
+    } catch (err) {
+      console.error('[event]', ev?.type, err);
+    }
+  }
+}
+
+/* ------------------------------ 固定步长模拟 ------------------------------ */
+const FIXED_DT = 1 / 60;
+let accumulator = 0;
+
+function stepSim(dt) {
+  accumulator += dt;
+  let steps = 0;
+  while (accumulator >= FIXED_DT && steps < 4) {
+    updateSim(game, input, FIXED_DT);
+    flushEvents();
+    accumulator -= FIXED_DT;
+    steps++;
+  }
+  if (steps === 4) accumulator = 0;
+  if (steps > 0) {
+    // 模拟后处理：场景跳转（注意顺序：Boss 电影化优先于结算）
+    if (game.flags.bossIntro) {
+      game.flags.bossIntro = false;
+      setScene('bossIntro');
+    } else if (game.flags.bossDown) {
+      game.flags.bossDown = false;
+      setScene('bossDown');
+    } else if (game.dead && !game.result) {
+      setScene('gameover');
+    } else if (game.result) {
+      recordCampaign(game.result);
+      setScene('results');
+    }
+  }
+}
+
+/* ------------------------------ 键盘/场景交互 ------------------------------ */
+function handleSceneKeys() {
+  if (input.consume('mute')) toggleMute();
+
+  if (input.consume('fullscreen')) {
+    const el = document.documentElement;
+    if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+    else document.exitFullscreen?.().catch(() => {});
+  }
+
+  switch (game.scene) {
+    case 'boot':
+      break;
+    case 'title':
+      if (input.consume('confirm') || input.consume('spray')) { audio.unlock(); startLevel(0); }
+      break;
+    case 'intro':
+      if (input.consume('confirm') || input.consume('spray')) setScene('play');
+      break;
+    case 'play':
+      if (input.consume('pause')) setScene('pause');
+      break;
+    case 'pause':
+      if (input.consume('pause') || input.consume('confirm')) setScene('play');
+      else if (input.consume('restart')) startLevel(game.levelIndex);
+      break;
+    case 'bossIntro':
+      if (input.consume('confirm')) setScene('play');
+      break;
+    case 'results':
+      if (input.consume('confirm') || input.consume('spray')) goNextLevel();
+      else if (input.consume('restart')) startLevel(game.levelIndex);
+      break;
+    case 'gameover':
+      if (input.consume('confirm') || input.consume('spray') || input.consume('restart')) startLevel(game.levelIndex);
+      break;
+    case 'victory':
+      if (input.consume('confirm') || input.consume('spray')) setScene('title');
+      break;
+    default:
+      break;
+  }
+}
+
+/* ------------------------------ 页面切后台自动暂停 ------------------------------ */
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && game.scene === 'play') setScene('pause');
+});
+
+/* ------------------------------ 首次交互解锁音频 ------------------------------ */
+let unlocked = false;
+function unlockOnce() {
+  if (unlocked) return;
+  unlocked = true;
+  try { audio.unlock?.(); } catch (e) { console.error(e); }
+  ui.setMuted?.(audio.muted ?? false);
+}
+window.addEventListener('pointerdown', unlockOnce, { once: false });
+window.addEventListener('keydown', unlockOnce, { once: false });
+
+/* ------------------------------ 主循环 ------------------------------ */
+let last = performance.now();
+let fpsAcc = 0, fpsFrames = 0;
+game.fps = 60;
+
+function frame(now) {
+  const rawDt = Math.max(0, (now - last) / 1000);
+  last = now;
+  const dt = Math.min(0.05, rawDt);
+  game.sceneT += dt;
+
+  fpsAcc += rawDt; fpsFrames++;
+  if (fpsAcc >= 0.5) { game.fps = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+
+  input.poll();
+  handleSceneKeys();
+
+  // 场景自动流转
+  switch (game.scene) {
+    case 'boot':
+      if (game.sceneT > bootDelay) {
+        if (!applyScreenParam()) setScene('title');
+      }
+      break;
+    case 'intro':
+      if (game.sceneT > 3.2) setScene('play');
+      break;
+    case 'bossIntro':
+      if (game.sceneT > 2.8) setScene('play');
+      break;
+    case 'bossDown':
+      if (game.sceneT > 2.9) setScene('results');
+      break;
+    case 'play':
+      stepSim(dt);
+      break;
+    default:
+      break;
+  }
+
+  // 绘制
+  writeStatus(dt);
+  try {
+    renderer.draw?.(game, dt);
+    ui.update?.(game, dt);
+  } catch (err) {
+    fatal(err);
+  }
+
+  input.endFrame();
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------ 无参数/测试入口 ------------------------------ */
+const bootDelay = params.has('fast') || params.get('screen') ? 0.05 : 1.5;
+
+function applyScreenParam() {
+  const screen = params.get('screen');
+  if (!screen) return false;
+  try {
+    if (screen === 'title') { setScene('title'); return true; }
+    const levelParam = params.get('level');
+    let li = levelParam != null ? Number(levelParam) : screen === 'boss' ? 2 : 0;
+    li = clamp(li | 0, 0, LEVELS.length - 1);
+    startLevel(li);
+    setScene('play');
+    if (screen === 'boss') {
+      const boss = game.world?.boss;
+      if (boss) {
+        game.player.x = boss.def.triggerX + 60;
+        game.player.y = boss.mouth.y - 120;
+        game.camTarget.x = boss.def.triggerX - 200;
+      }
+    }
+    const pre = Number(params.get('sim') || 0);
+    if (pre > 0) {
+      // 用纯数据输入预跑，模拟玩家一路吃一路喷；sim 只认 axisX/axisY/spray
+      const botInput = { axisX: 1, axisY: 0, spray: true };
+      for (let i = 0; i < pre; i++) {
+        // 简单跟随食物高度，让截图里的连吃/得分有数据
+        const p = game.player;
+        let best = null, bd = Infinity;
+        for (const f of game.world.foods) {
+          const dx = f.x - p.x;
+          if (dx < 0 || dx > 700) continue;
+          const d = dx + Math.abs(f.y - p.y) * 1.4;
+          if (d < bd) { bd = d; best = f; }
+        }
+        botInput.axisY = best ? clamp((best.y - p.y) / 90, -1, 1) : 0;
+        updateSim(game, botInput, FIXED_DT);
+        flushEvents();
+      }
+    }
+    if (screen === 'results') {
+      const t = 30 + Math.random() * 20;
+      game.player.x = game.world.finishX + 2;
+      game.player.totalEaten = 68;
+      game.time = t;
+      game.score = 14200;
+      game.stats.eaten = 68;
+      game.stats.sprayLiters = 42;
+      game.stats.maxCombo = 27;
+      game.stats.hits = 2;
+      game.world.rivals.forEach((r, i) => { r.totalEaten = 44 - i * 7; r.finishTime = t + 2.6 + i * 1.4; });
+      updateSim(game, input, FIXED_DT);
+      flushEvents();
+      setScene('results');
+    }
+    return true;
+  } catch (err) {
+    fatal(err);
+    return false;
+  }
+}
+
+/* ------------------------------ 错误兜底（无头截图也要能看到） ------------------------------ */
+let fatalShown = false;
+function fatal(err) {
+  console.error(err);
+  if (fatalShown) return;
+  fatalShown = true;
+  const box = document.getElementById('fatal');
+  const msg = `${err?.name || 'Error'}: ${err?.message || err}\n\n${err?.stack || ''}`;
+  // 同步到 DOM 便于 --dump-dom / 截图排查
+  document.title = 'FATAL ' + (err?.message || String(err)).slice(0, 80);
+  if (box) {
+    box.hidden = false;
+    box.textContent = msg;
+  }
+}
+window.addEventListener('error', (e) => fatal(e.error || new Error(e.message)));
+window.addEventListener('unhandledrejection', (e) => fatal(e.reason || new Error('unhandled rejection')));
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyR' && fatalShown) location.reload(); });
+
+/* ------------------------------ resize ------------------------------ */
+function onResize() {
+  renderer.resize?.(canvas.clientWidth, canvas.clientHeight);
+}
+window.addEventListener('resize', onResize);
+onResize();
+
+/* ------------------------------ 无头验证状态出口 ------------------------------ */
+// 无头 Chrome 用 --dump-dom 时看不到 console，这里把关键状态写进隐藏节点，
+// 配合 scripts/verify.mjs 做断言（真实浏览器里不可见、不影响玩家）。
+const statusEl = document.createElement('div');
+statusEl.id = 'dsh-status';
+statusEl.style.display = 'none';
+document.body.appendChild(statusEl);
+let statusT = 0;
+function writeStatus(dt) {
+  statusT -= dt;
+  if (statusT > 0) return;
+  statusT = 0.1;
+  try {
+    statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+  } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
+}
+
+/* ------------------------------ 调试/自动化钩子 ------------------------------ */
+window.__dsh = {
+  game, LEVELS, getLevel,
+  setScene, startLevel, goNextLevel, toggleMute,
+  input, audio, renderer, ui, vfx,
+  handlers,
+  simStep(n = 1, dt = FIXED_DT) {
+    for (let i = 0; i < n; i++) { updateSim(game, input, dt); flushEvents(); }
+  },
+  snap() {
+    const p = game.player;
+    return p ? { scene: game.scene, x: +p.x.toFixed(1), y: +p.y.toFixed(1), fuel: +p.fuel.toFixed(1), bulk: +p.bulk.toFixed(3), hp: p.hp, score: game.score, t: +game.time.toFixed(2) } : { scene: game.scene };
+  },
+};
+
+/* ------------------------------ go ------------------------------ */
+if (params.get('mute') === '1') { audio.setMuted?.(true); game.muted = true; }
+ui.setMuted?.(audio.muted ?? false);
+setScene('boot');
+requestAnimationFrame(frame);

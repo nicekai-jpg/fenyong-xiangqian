@@ -1,0 +1,11 @@
+{
+  "name": "fenyong-xiangqian",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "《粪涌向前》DEEP SEA DELUGE —— 国产3A喷屎游泳大作（网页版，零依赖）",
+  "scripts": {
+    "serve": "python3 -m http.server 8123",
+    "test": "node test/smoke.mjs"
+  }
+}

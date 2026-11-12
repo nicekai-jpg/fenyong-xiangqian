@@ -1,0 +1,116 @@
+/* 《粪涌向前》全局舞台样式 —— 由 Lead 维护。
+   UI 皮肤在 src/ui.css（由 UI 负责人维护）。 */
+
+:root {
+  --ink: #05060a;
+  --gold: #ffd76a;
+  --cyan: #6ff3ff;
+  --pink: #ff7ac8;
+  --paper: #f4efe3;
+  --font-ui: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+  --font-display: "Songti SC", "STSong", "SimSun", "Noto Serif CJK SC", serif;
+  --font-mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: #04050a;
+  overflow: hidden;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+  font-family: var(--font-ui);
+  color: var(--paper);
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(120% 80% at 50% 0%, #101a2b 0%, #05060a 55%, #020306 100%);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* 16:9 舞台：canvas 内部分辨率固定 1600x900，这里只做等比缩放 */
+#frame {
+  position: relative;
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(255, 215, 106, .18),
+    0 30px 90px rgba(0, 0, 0, .85),
+    0 0 120px rgba(70, 140, 255, .10);
+  background: #000;
+}
+
+#game {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+/* UI 覆盖层：与 canvas 完全重合，坐标按 1600x900 逻辑像素布局 */
+.ui-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 10;
+  font-size: 100%;
+}
+
+.ui-root * { pointer-events: none; }
+.ui-root .clickable,
+.ui-root button { pointer-events: auto; }
+
+#fatal {
+  position: absolute;
+  inset: 0;
+  z-index: 9999;
+  margin: 0;
+  padding: 24px;
+  overflow: auto;
+  background: #14020a;
+  color: #ff8b8b;
+  font: 14px/1.5 var(--font-mono);
+  white-space: pre-wrap;
+  pointer-events: auto;
+}
+#fatal::before {
+  content: "FATAL ERROR —— 请把下面这段报错发给开发（按 R 重新加载）";
+  display: block;
+  margin-bottom: 12px;
+  color: #ffd76a;
+  font-weight: 700;
+}
+
+#rotate-hint {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  place-items: center;
+  padding: 40px;
+  text-align: center;
+  background: #05060a;
+  color: var(--gold);
+  font: 700 20px/1.7 var(--font-ui);
+  letter-spacing: .08em;
+}
+
+@media (max-aspect-ratio: 3/4) and (orientation: portrait) {
+  #rotate-hint { display: grid; }
+}
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: #2a2f40; border-radius: 10px; }

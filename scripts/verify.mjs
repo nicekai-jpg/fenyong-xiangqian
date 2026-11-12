@@ -1,0 +1,184 @@
+// 浏览器端集成验证（不依赖第三方包）：真实无头 Chrome 跑游戏，检查场景/输入/数值/报错，并截图。
+// 用法：node scripts/verify.mjs [过滤关键字...]
+import { openPage } from './cdp.mjs';
+
+const BASE = 'http://localhost:8123/';
+const OUT = '/tmp/swm-verify';
+const results = [];
+let failures = 0;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function record(name, ok, detail = '') {
+  results.push({ name, ok, detail });
+  if (!ok) failures++;
+  console.log(`${ok ? '✓' : '✗'} ${name}${detail ? `  —— ${detail}` : ''}`);
+}
+
+const stateExpr = `(() => {
+  const d = window.__dsh; if (!d) return { hook: false };
+  const g = d.game, p = g.player, w = g.world;
+  return {
+    scene: g.scene, time: +g.time.toFixed(2), fps: g.fps,
+    x: p ? Math.round(p.x) : 0, y: p ? Math.round(p.y) : 0,
+    fuel: p ? +p.fuel.toFixed(1) : 0, bulk: p ? +p.bulk.toFixed(3) : 0, hp: p ? p.hp : 0,
+    combo: p ? p.combo : 0, score: Math.round(g.score), progress: +(g.progress || 0).toFixed(3),
+    foods: w ? w.foods.length : 0, rivals: w ? w.rivals.length : 0,
+    boss: w && w.boss ? { active: w.boss.active, hp: Math.round(w.boss.hp), hpMax: w.boss.hpMax, dead: w.boss.dead, phase: w.boss.phase } : null,
+    result: g.result ? { score: Math.round(g.result.score), rating: g.result.rating?.key, place: g.result.place, time: +g.result.time.toFixed(1), rows: g.result.ranking?.length ?? 0, liters: g.result.stats?.sprayedLiters } : null,
+    fatal: !document.getElementById('fatal')?.hidden,
+    uiChars: document.getElementById('ui')?.textContent.length ?? 0,
+  };
+})()`;
+
+async function shot(page, name) {
+  const path = `${OUT}/${name}.png`;
+  await page.screenshot(path);
+  return path;
+}
+
+async function withPage(label, query, fn, waitReady = 250) {
+  console.log(`\n▶ ${label}`);
+  let page;
+  try {
+    page = await openPage(BASE + query);
+    await page.wait(Number(query.match(/sim=(\d+)/)?.[1] ?? 0) > 0 ? 400 : 900);
+    await fn(page);
+    const errs = [...page.errors, ...page.consoleErrors].filter((e) => !/favicon/i.test(e));
+    if (errs.length) record('  控制台无报错', false, errs.slice(0, 2).join(' | ').slice(0, 300));
+    else record('  控制台无报错', true);
+  } catch (e) {
+    record(`  ${label} 执行失败`, false, e.message);
+  } finally {
+    await page?.close();
+    await sleep(150);
+  }
+}
+
+const checks = [
+  ['标题页', async () => withPage('标题页', '?fast=1&screen=title', async (page) => {
+    await page.wait(1200);
+    const s = await page.json(stateExpr);
+    record('  scene=title', s.scene === 'title', s.scene);
+    record('  无 FATAL 遮罩', !s.fatal);
+    record('  标题文案已渲染', (await page.eval('document.getElementById("ui").textContent.includes("粪涌向前")')) === true);
+    await shot(page, 'title');
+  })],
+
+  ['游戏内：预跑 + 真实按键', async () => withPage('游戏内：预跑后真实按键 3 秒', '?fast=1&screen=play&sim=300', async (page) => {
+    await page.wait(800);
+    const a = await page.json(stateExpr);
+    record('  scene=play', a.scene === 'play', a.scene);
+    record('  预跑已推进 > 2500px', a.x > 2500, `x=${a.x}`);
+    record('  分数 > 0', a.score > 0, `score=${a.score}`);
+    record('  体型已增长 > 0.1', a.bulk > 0.1, `bulk=${a.bulk}`);
+    record('  食物/对手数量正常', a.foods > 100 && a.rivals >= 2, `foods=${a.foods} rivals=${a.rivals}`);
+    record('  帧率 >= 50', a.fps >= 50, `fps=${a.fps}`);
+    await shot(page, 'play');
+
+    // 真实按键：前进 + 喷射（临时清掉附近食物，避免边喷边吃把粪能补满，专测消耗）
+    const x0 = a.x;
+    const fuelTrack = JSON.parse(await page.eval(`(async () => {
+      const g = window.__dsh.game;
+      const keep = g.world.foods.filter((f) => f.x > g.player.x + 900);
+      g.world.foods = keep;
+      g.player.fuel = 30;
+      const arr = [];
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+      for (let i = 0; i < 12; i++) { await new Promise((r) => setTimeout(r, 100)); arr.push(+g.player.fuel.toFixed(1)); }
+      window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Space' }));
+      return JSON.stringify(arr);
+    })()`));
+    await page.wait(300);
+    const b = await page.json(stateExpr);
+    record('  按键后继续前进', b.x > x0 + 200, `x ${x0} → ${b.x}`);
+    record('  喷射持续消耗粪能', Math.min(...fuelTrack) < 29, `fuel 序列 ${fuelTrack.join(',')}`);
+    record('  仍在 play 场景', b.scene === 'play', b.scene);
+    await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); await new Promise((r) => setTimeout(r, 3500)); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); return true; })()`);
+    await page.wait(200);
+    const c = await page.json(stateExpr);
+    record('  按住前进 3.5 秒继续推进', c.x > b.x + 500, `x ${b.x} → ${c.x}`);
+    await shot(page, 'play-later');
+  }, 300)],
+
+  ['Boss 战', async () => withPage('Boss 战：激活 + 喷射掉血', '?fast=1&screen=boss&sim=120', async (page) => {
+    await page.wait(1200);
+    const a = await page.json(stateExpr);
+    record('  scene=play 或 bossIntro', a.scene === 'play' || a.scene === 'bossIntro', a.scene);
+    record('  Boss 已激活', !!a.boss && a.boss.active, JSON.stringify(a.boss));
+    record('  Boss 血量 > 0', !!a.boss && a.boss.hp > 0, `hp=${a.boss?.hp}`);
+    record('  无 FATAL', !a.fatal);
+    await shot(page, 'boss');
+    // 靠近 Boss 并按住空格 2.5 秒，看血量是否下降或玩家在战斗
+    await page.eval(`(() => { const g = window.__dsh.game; const b = g.world.boss; g.player.x = b.mouth.x - 320; g.player.y = b.mouth.y; g.player.fuel = 100; g.player.hp = 100; return true; })()`);
+    await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', {code:'Space'})); await new Promise(r=>setTimeout(r,2500)); window.dispatchEvent(new KeyboardEvent('keyup', {code:'Space'})); return true; })()`);
+    await page.wait(300);
+    const b = await page.json(stateExpr);
+    record('  喷射攻击让 Boss 掉血', !!b.boss && (b.boss.hp < a.boss.hp || b.boss.dead), `hp ${a.boss?.hp} → ${b.boss?.hp}`);
+    record('  无 FATAL', !b.fatal);
+  })],
+
+  ['结算页', async () => withPage('结算页：result 数据 + 排版', '?fast=1&screen=results', async (page) => {
+    await page.wait(1200);
+    const s = await page.json(stateExpr);
+    record('  scene=results', s.scene === 'results', s.scene);
+    record('  result 分数/评级/排名齐全', !!s.result && s.result.score > 0 && !!s.result.rating && s.result.rows >= 2, JSON.stringify(s.result));
+    record('  喷射升数已统计', !!s.result && s.result.liters > 0, `liters=${s.result?.liters}`);
+    record('  无 FATAL', !s.fatal);
+    await shot(page, 'results');
+  })],
+
+  ['暂停/失败/通关', async () => withPage('暂停 / 失败 / 通关界面', '?fast=1&screen=play&sim=200', async (page) => {
+    await page.wait(700);
+    for (const [scene, file] of [['pause', 'pause'], ['gameover', 'gameover'], ['victory', 'victory']]) {
+      await page.eval(`(() => { window.__dsh.setScene('${scene}'); return true; })()`);
+      await page.wait(500);
+      const s = await page.json(stateExpr);
+      record(`  ${scene} 场景渲染正常`, s.scene === scene && !s.fatal, `scene=${s.scene} uiChars=${s.uiChars}`);
+      await shot(page, file);
+    }
+  })],
+
+  ['战役流程', async () => withPage('战役流程：三关连打 → 通关界面', '?fast=1&screen=play&level=0&sim=100', async (page) => {
+    await page.wait(700);
+    const finishLevel = async (t, eaten) => {
+      await page.eval(`(() => { const g = window.__dsh.game; g.player.x = g.world.finishX + 5; g.player.totalEaten = ${eaten}; g.time = ${t}; window.__dsh.simStep(1); return true; })()`);
+      await page.wait(700);
+      const s = await page.json(stateExpr);
+      record('  进入结算页', s.scene === 'results', `scene=${s.scene}`);
+      await page.eval('window.__dsh.handlers.onNextLevel()');
+      await page.wait(700);
+      await page.eval('window.__dsh.setScene("play")');
+      await page.wait(250);
+    };
+    await finishLevel(31, 50);
+    await finishLevel(40, 70);
+    // 第 3 关：激活 Boss 并打死
+    await page.eval(`(() => { const g = window.__dsh.game, b = g.world.boss; g.player.x = b.def.triggerX + 20; window.__dsh.simStep(1); b.hp = 0; window.__dsh.simStep(1); return true; })()`);
+    await page.wait(7000);
+    const s3 = await page.json(stateExpr);
+    record('  Boss 关进入结算', s3.scene === 'results', `scene=${s3.scene}`);
+    await page.eval('window.__dsh.handlers.onNextLevel()');
+    await page.wait(900);
+    const v = await page.json(stateExpr);
+    record('  进入通关界面', v.scene === 'victory', `scene=${v.scene}`);
+    const camp = await page.json(`(() => { const g = window.__dsh.game; return { cleared: (g.campaign.cleared || []).length, total: Math.round(g.campaign.totalScore) }; })()`);
+    record('  三关战绩齐全（3/3）', camp.cleared === 3 && camp.total > 0, JSON.stringify(camp));
+    await shot(page, 'victory');
+  })],
+
+  ['低画质', async () => withPage('低画质模式', '?fast=1&screen=play&sim=300&quality=low', async (page) => {
+    await page.wait(900);
+    const s = await page.json(stateExpr);
+    record('  quality=low 下正常', s.scene === 'play' && !s.fatal, `scene=${s.scene} fps=${s.fps}`);
+    await shot(page, 'quality-low');
+  })],
+];
+
+const filters = process.argv.slice(2);
+const picked = filters.length ? checks.filter(([name]) => filters.some((f) => name.includes(f))) : checks;
+
+console.log('《粪涌向前》浏览器集成验证（真实无头 Chrome / CDP）');
+for (const [name, fn] of picked) await fn();
+
+console.log(`\n===== 结果：${results.filter((r) => r.ok).length}/${results.length} 通过，截图在 ${OUT}/ =====`);
+if (failures) process.exitCode = 1;
