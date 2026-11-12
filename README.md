@@ -30,6 +30,20 @@ open http://127.0.0.1:8123/
 
 或者直接双击打包好的 **`dist/粪涌向前.html`**（单文件、离线、不用装东西）。
 
+## 选手自定义（人种 / 肤色 / 泳姿）
+
+开始游戏后先进「选手配置」：
+
+| 可选项 | 内容 |
+|---|---|
+| 人种 / 肤色 | 白皙、小麦、古铜、深棕 |
+| 发色 | 黑、棕、金、红、银 |
+| 泳帽 | 6 种颜色 |
+| 泳裤 | 6 种颜色 |
+| 泳姿 | 自由泳、蛙泳、蝶泳、仰泳、狗刨 |
+
+不同泳姿手感略有差异（自由泳均衡、蛙泳转向灵活、蝶泳喷射最猛、仰泳巡航快、狗刨灵活但慢），设置自动保存。
+
 ## 操作
 
 | 操作 | 键盘 | 触屏 |
@@ -58,6 +72,7 @@ open http://127.0.0.1:8123/
 - 特殊食物：益生菌回血 / 老酸奶立刻满能 / 泻药胶囊 = 3 秒超载喷射。
 - 障碍：礁石掉血、电鳗会巡逻扑咬、净化网持续抽粪能、垃圾减速、Boss 冲水弹。
 - 结算按「用时 / 标准时间」给评级：**真·国产3A > S > A > B > C**。
+- **喷射会把屎溅到屏幕上**：屏幕空间脏污层会留下污渍并往下淌，过几秒淡掉。
 
 | 关卡 | 画面 |
 |---|---|
@@ -65,7 +80,13 @@ open http://127.0.0.1:8123/
 | 暗流生鲜市场 | ![生鲜市场](screenshots/08-play-reef.png) |
 | 马桶神殿 | ![马桶神殿](screenshots/09-play-abyss.png) |
 
-| 喷射瞬间（炸裂） | Boss 登场 |
+| 选手自定义 | 喷射瞬间（炸裂） |
+|---|---|---|
+| ![选手配置](screenshots/13-customize.png) | ![喷射](screenshots/11-spray.png) |
+
+| Boss 登场 | Boss 战 |
+|---|---|
+| ![Boss登场](screenshots/03-boss-intro.png) | ![Boss战](screenshots/12-boss-fight.png) |
 |---|---|
 | ![喷射](screenshots/11-spray.png) | ![Boss登场](screenshots/03-boss-intro.png) |
 
@@ -113,7 +134,7 @@ npm run build      # 生成单文件 HTML + zip
 ```bash
 node test/smoke.mjs          # 模拟层冒烟测试（9 条，3D 版）
 node scripts/playtest.mjs    # bot 自动试玩三关：用时/评级/受击/喷射升数
-node scripts/verify.mjs      # 无头 Chrome 集成验证 + 截图（当前 42 项）
+node scripts/verify.mjs      # 无头 Chrome 集成验证 + 截图（当前 50 项）
 node scripts/build.mjs       # 打包单文件
 ```
 

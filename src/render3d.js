@@ -297,12 +297,66 @@ function crossPoint(angle, r) {
 /* 人类游泳选手（低多边形；合并成 7 个 Mesh）                                  */
 /* ========================================================================== */
 const swimMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x3d2e22, emissiveIntensity: 1.05 });
-const SKIN = 0xffd9b6, SKIN2 = 0xe8b184, DARK = 0x0b0f14;
+const DARK = 0x0b0f14;
+
+/** 人种/肤色映射（[主肤色, 阴影肤色]）与发色映射 —— 与 game.settings 的 key 对齐 */
+const SKINS = {
+  fair: [0xffe0c4, 0xe8b98f],
+  tan: [0xe6b48a, 0xcf9466],
+  bronze: [0xc68a5a, 0xa8703f],
+  deep: [0x8a5a38, 0x6f452a],
+};
+const HAIRS = {
+  black: 0x181210,
+  brown: 0x4a2c18,
+  blond: 0xe8c46a,
+  red: 0xb8462a,
+  silver: 0xd6dde0,
+};
+const STROKE_KEYS = ['free', 'breast', 'fly', 'back', 'dog'];
+const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free' };
+
+function colorNum(v, fb) {
+  if (typeof v === 'number' && isFinite(v)) return v;
+  if (typeof v === 'string') {
+    const s = v.trim().replace(/^#/, '');
+    const n = parseInt(s, 16);
+    if (isFinite(n)) return n;
+  }
+  return fb;
+}
+
+/** 把 game.settings 归一化成渲染层能直接用的样式对象（缺省/非法值都兜底） */
+function normalizeSettings(src) {
+  const s = src || {};
+  return {
+    skin: SKINS[s.skin] ? s.skin : DEFAULT_SETTINGS.skin,
+    hair: HAIRS[s.hair] != null ? s.hair : DEFAULT_SETTINGS.hair,
+    cap: colorNum(s.cap, colorNum(DEFAULT_SETTINGS.cap, 0x6ff3ff)),
+    brief: colorNum(s.brief, colorNum(DEFAULT_SETTINGS.brief, 0xff5a1e)),
+    stroke: STROKE_KEYS.indexOf(s.stroke) >= 0 ? s.stroke : DEFAULT_SETTINGS.stroke,
+  };
+}
+
+function styleKeyOf(s) { return `${s.skin}|${s.hair}|${s.cap}|${s.brief}`; }
+
+/** 不同泳姿的躯干基准俯仰角（three 里负值 = 抬头） */
+function strokePitch(stroke) {
+  return stroke === 'back' ? -0.10 : stroke === 'dog' ? -0.55
+    : stroke === 'breast' ? -0.42 : stroke === 'fly' ? -0.28 : -0.34;
+}
+
 
 function createSwimmer(opts = {}) {
-  const cap = opts.color ?? 0x6ff3ff;
-  const brief = opts.brief ?? 0xff5a1e;
-  const hairCol = opts.hair ?? 0x1d1512;
+  // —— 可自定义外观：皮肤/发色/泳帽/泳裤（兼容旧调用 opts.color / opts.hair 数字色）——
+  const skinKey = SKINS[opts.skin] ? opts.skin : DEFAULT_SETTINGS.skin;
+  const SKIN = SKINS[skinKey][0];
+  const SKIN2 = SKINS[skinKey][1];
+  const cap = colorNum(opts.cap != null ? opts.cap : opts.color, 0x6ff3ff);
+  const brief = colorNum(opts.brief, 0xff5a1e);
+  const hairKey = typeof opts.hair === 'string' && HAIRS[opts.hair] != null ? HAIRS[opts.hair] : null;
+  const hairCol = hairKey != null ? hairKey : colorNum(opts.hair, 0x1d1512);
+  const bodyMat = opts.material || swimMat; // 预览可用更亮的材质
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -313,32 +367,33 @@ function createSwimmer(opts = {}) {
   kit.add(geoCapsule(21, 20, 4, 9), M(0, 0, 4, Math.PI / 2, 0, 0, 1.14, 1, 0.96), brief);
   kit.add(geoSph(), M(-11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
   kit.add(geoSph(), M(11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
-  kit.add(geoSph(), M(-26, 3, 60, 0, 0, 0, 1.15, 1.0, 1.05), SKIN);
-  kit.add(geoSph(), M(26, 3, 60, 0, 0, 0, 1.15, 1.0, 1.05), SKIN);
+  kit.add(geoSph(), M(-26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN); // 肩头
+  kit.add(geoSph(), M(26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN);
   kit.add(geoCapsule(9, 10, 3, 8), M(0, 3, 76, Math.PI / 2, 0, 0), SKIN2);
-  // 头（比躯干大一点，背面能清楚看到后脑勺）
-  kit.add(geoSph(), M(0, 5, 94, 0, 0, 0, 1.0, 1.02, 1.05), SKIN);
+  // 头（可辨认的五官轮廓，背面能清楚看到后脑勺/泳帽）
+  kit.add(geoSph(), M(0, 5, 94, 0, 0, 0, 10.2, 10.4, 10.6), SKIN);
   // 后脑勺深色头发（背面最显眼的辨认特征）
-  kit.add(geoSph(), M(0, 6.5, 92, 0, 0, 0, 1.0, 1.0, 1.0), hairCol);
-  kit.add(geoSph(), M(0, 14, 89, 0, 0, 0, 0.92, 0.48, 0.92), hairCol);
+  kit.add(geoSph(), M(0, 6.0, 90.5, 0, 0, 0, 10.5, 10.3, 10.2), hairCol);
+  kit.add(geoSph(), M(0, 13.6, 90, 0, 0, 0, 9.6, 4.8, 9.6), hairCol);
   // 泳镜带（深色环带）
-  kit.add(geoTorus(16.2, 2.2, 5, 14), M(0, 6, 94, Math.PI / 2, 0, 0), DARK);
-  // 泳帽/队色发带
-  kit.add(geoTorus(16.8, 2.2, 4, 16), M(0, 9, 92, Math.PI / 2, 0, 0), cap);
-  kit.add(geoSph(), M(-8, 5, 108, 0, 0, 0, 0.36, 0.32, 0.16), 0x9fe8ff);
-  kit.add(geoSph(), M(8, 5, 108, 0, 0, 0, 0.36, 0.32, 0.16), 0x9fe8ff);
-  const upper = kit.build(swimMat);
+  kit.add(geoTorus(12.4, 2.1, 5, 14), M(0, 6, 94, Math.PI / 2, 0, 0), DARK);
+  // 泳帽顶盖 + 队色环带（自定义泳帽色一眼可见）
+  kit.add(geoSph(), M(0, 12.6, 92, 0, 0, 0, 10.3, 5.4, 10.3), cap);
+  kit.add(geoTorus(13.0, 2.6, 4, 16), M(0, 8.2, 92, Math.PI / 2, 0, 0), cap);
+  kit.add(geoSph(), M(-4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
+  kit.add(geoSph(), M(4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
+  const upper = kit.build(bodyMat);
   body.add(upper);
 
   // 躯干（bulk 缩放用独立 mesh）
-  const torso = new THREE.Mesh(withColor(geoCapsule(18, 58, 4, 10), SKIN), swimMat);
+  const torso = new THREE.Mesh(withColor(geoCapsule(18, 58, 4, 10), SKIN), bodyMat);
   torso.rotation.x = Math.PI / 2;
   torso.position.set(0, 0, 32);
   torso.scale.set(1.18, 1, 0.86);
   body.add(torso);
 
   // 腹部
-  const belly = new THREE.Mesh(withColor(geoSph(), SKIN), swimMat);
+  const belly = new THREE.Mesh(withColor(geoSph(), SKIN), bodyMat);
   belly.position.set(0, -13, 22);
   belly.scale.set(1.15, 0.82, 1.2);
   body.add(belly);
@@ -348,8 +403,8 @@ function createSwimmer(opts = {}) {
     const k = createKit();
     k.add(geoCapsule(7, 30, 3, 8), M(0, 0, 22, Math.PI / 2, 0, 0), SKIN);
     k.add(geoCapsule(6, 26, 3, 8), M(0, -2, 52, Math.PI / 2 - 0.25, 0, 0), SKIN2);
-    k.add(geoSph(), M(0, -5, 74, 0, 0, 0, 0.95, 0.66, 1.05), SKIN);
-    const m = k.build(swimMat);
+    k.add(geoSph(), M(0, -5, 74, 0, 0, 0, 3.6, 2.6, 4.0), SKIN);
+    const m = k.build(bodyMat);
     m.position.set(25 * side, 3, 62);
     m.rotation.y = 0.3 * side;
     m.userData.side = side;
@@ -368,7 +423,7 @@ function createSwimmer(opts = {}) {
     k.add(geoCapsule(6.2, 26, 3, 8), M(0, -9, -56, Math.PI / 2 + 0.34, 0, 0), SKIN2);
     // 脚：脚掌朝后
     k.add(geoBox(), M(0, -20, -72, 0.5, 0, 0, 12, 6, 18), SKIN2);
-    const m = k.build(swimMat);
+    const m = k.build(bodyMat);
     m.position.set(13 * side, 0, -8);
     body.add(m);
     return m;
@@ -401,22 +456,145 @@ function createSwimmer(opts = {}) {
 
   const phase = opts.phase ?? Math.random() * 6.28;
 
+  /* ------------------------- 五种泳姿姿态计算 ------------------------- */
+  // 姿态字段：a*=手臂、l*=腿、b*=身体（弧度）。切换泳姿时对两套姿态做平滑插值。
+  const poseCur = {};
+  const posePrev = {};
+  function zeroPose(o) {
+    o.alx = o.aly = o.alz = 0; o.arx = o.ary = o.arz = 0;
+    o.llx = o.lly = o.llz = 0; o.lrx = o.lry = o.lrz = 0;
+    o.bx = o.by = o.bz = 0;
+  }
+
+  function computePose(o, stroke, t, spraying, bulk, ph) {
+    zeroPose(o);
+    const amp = 1 - bulk * 0.2;          // 越胖动作幅度略小
+    const spd = spraying ? 1.4 : 1;      // 喷射时划水更快
+    const tt = t + ph;
+    switch (stroke) {
+      case 'breast': {
+        // 蛙泳：双臂同时前伸 → 外划 → 收手；双腿同时打开 → 蹬夹
+        const a = tt * 1.65 * spd;
+        const sweep = 0.5 - 0.5 * Math.cos(a);
+        const pull = Math.max(0, Math.sin(a - 0.85));
+        const ax = (-0.14 + sweep * 0.95 + pull * 0.6) * amp;
+        o.alx = ax; o.arx = ax;
+        o.aly = -(0.10 + sweep * 1.2) * amp;
+        o.ary = (0.10 + sweep * 1.2) * amp;
+        o.alz = -0.14; o.arz = 0.14;
+        const open = Math.max(0, Math.sin(a + 0.45));
+        const kick = Math.max(0, Math.sin(a + 2.5));
+        o.lly = open * 0.9 * amp; o.lry = -open * 0.9 * amp;
+        o.llx = o.lrx = 0.2 + sweep * 0.2 - kick * 0.4;
+        o.llz = 0.05 * (1 - sweep); o.lrz = -0.05 * (1 - sweep);
+        o.bx = -0.02 + Math.sin(a * 2) * 0.06;
+        o.bz = Math.sin(a) * 0.06 * amp;
+        break;
+      }
+      case 'fly': {
+        // 蝶泳：双臂同时大回环（过头 → 下压）+ 海豚腿齐打 + 身体波浪
+        const a = tt * 6.2 * spd;
+        const cyc = Math.cos(a);
+        o.alx = (-0.15 - cyc * 1.3) * amp;
+        o.arx = o.alx;
+        o.aly = -(0.42 + Math.max(0, cyc) * 0.2);
+        o.ary = (0.42 + Math.max(0, cyc) * 0.2);
+        o.alz = -0.08; o.arz = 0.08;
+        const dolphin = Math.sin(a * 2 + 0.6) * 0.45 * amp;
+        o.llx = dolphin; o.lrx = dolphin;
+        o.lly = 0.14; o.lry = -0.14;
+        o.bx = 0.02 + Math.sin(a + 0.4) * 0.22 * amp;
+        o.bz = Math.sin(a * 2) * 0.08 * amp;
+        break;
+      }
+      case 'back': {
+        // 仰泳：身体翻转（肚皮朝上，body 绕前进轴转 π）+ 双臂后摆交替 + 腿上下打
+        const a = tt * 6.6 * spd;
+        const sw = Math.sin(a);
+        o.alx = (-0.12 + sw * 1.05) * amp;
+        o.arx = (-0.12 - sw * 1.05) * amp;
+        o.aly = -0.92 + sw * 0.22;
+        o.ary = 0.92 + sw * 0.22;
+        o.alz = -0.22; o.arz = 0.22;
+        const k = Math.sin(tt * 13.0 * spd);
+        o.llx = k * 0.36 * amp; o.lrx = -k * 0.36 * amp;
+        o.lly = 0.18; o.lry = -0.18;
+        o.bx = -0.05;
+        o.bz = Math.PI + sw * 0.14;    // ★ 肚皮朝上
+        break;
+      }
+      case 'dog': {
+        // 狗刨：小幅度快速交替刨水 + 腿乱蹬 + 身体左右扭（滑稽感）
+        const a = tt * 12.5 * spd;
+        o.alx = (-0.06 + Math.sin(a) * 0.5) * amp;
+        o.arx = (-0.06 + Math.sin(a + 2.3) * 0.55) * amp;
+        o.aly = -0.5 - Math.sin(a) * 0.16;
+        o.ary = 0.5 + Math.sin(a + 2.3) * 0.16;
+        o.alz = -0.18; o.arz = 0.18;
+        o.llx = Math.sin(a * 1.62 + 1.1) * 0.55 * amp;
+        o.lrx = Math.sin(a * 1.41 + 3.2) * 0.62 * amp;
+        o.lly = Math.sin(a * 1.13) * 0.36 * amp;
+        o.lry = -Math.sin(a * 1.27 + 1.7) * 0.36 * amp;
+        o.llz = Math.sin(a * 1.51) * 0.18 * amp;
+        o.lrz = Math.sin(a * 1.71 + 2.1) * 0.18 * amp;
+        o.bx = 0.1 + Math.sin(a * 2.2) * 0.05;
+        o.by = Math.sin(a * 0.63) * 0.16 * amp;
+        o.bz = Math.sin(a * 1.9) * 0.2 * amp;
+        break;
+      }
+      default: {
+        // 自由泳：左右臂交替风车 + 快速打腿 + 身体侧滚
+        const a = tt * 7.6 * spd;
+        const sw = Math.sin(a);
+        o.alx = sw * 1.15 * amp;
+        o.arx = -sw * 1.15 * amp;
+        o.aly = -0.34 - Math.max(0, Math.cos(a)) * 0.22;
+        o.ary = 0.34 + Math.max(0, -Math.cos(a)) * 0.22;
+        o.alz = 0.1; o.arz = -0.1;
+        const k = Math.sin(tt * 15.5 * spd);
+        o.llx = k * 0.34 * amp; o.lrx = -k * 0.32 * amp;
+        o.bx = 0.02;
+        o.by = sw * 0.05;
+        o.bz = sw * 0.2 * amp;
+        break;
+      }
+    }
+  }
+
+  let curStroke = STROKE_KEYS.indexOf(opts.stroke) >= 0 ? opts.stroke : 'free';
+  let prevStroke = curStroke;
+  let strokeMix = 1;
+  let lastT = NaN;
+
   function update(t, st = {}) {
+    let dt = st.dt;
+    if (dt == null) dt = Number.isFinite(lastT) ? t - lastT : 1 / 60;
+    dt = clamp(dt, 0, 0.1);
+    lastT = t;
+
+    // 泳姿切换：重置过渡计时，旧泳姿姿态 → 新泳姿姿态平滑混合（约 0.25s）
+    if (st.stroke && st.stroke !== curStroke && STROKE_KEYS.indexOf(st.stroke) >= 0) {
+      prevStroke = curStroke;
+      curStroke = st.stroke;
+      strokeMix = 0;
+    }
+    strokeMix = Math.min(1, strokeMix + dt * 4.5);
+    const mix = strokeMix * strokeMix * (3 - 2 * strokeMix);
+
     const bulk = clamp01(st.bulk ?? 0);
     const spraying = !!st.spraying;
+    computePose(poseCur, curStroke, t, spraying, bulk, phase);
+    if (mix < 0.999) {
+      computePose(posePrev, prevStroke, t, spraying, bulk, phase);
+      for (const key in poseCur) poseCur[key] = posePrev[key] + (poseCur[key] - posePrev[key]) * mix;
+    }
+    const p = poseCur;
+    armL.rotation.set(p.alx, p.aly, p.alz);
+    armR.rotation.set(p.arx, p.ary, p.arz);
+    legL.rotation.set(p.llx, p.lly, p.llz);
+    legR.rotation.set(p.lrx, p.lry, p.lrz);
     body.position.y = Math.sin(t * 2.2 + phase) * 5;
-    const kickSp = spraying ? 12 : 6.0;
-    const kickAmp = (spraying ? 0.58 : 0.34) * (1 - bulk * 0.25);
-    const k = Math.sin(t * kickSp + phase * 1.7) * kickAmp;
-    legL.rotation.x = -k;
-    legR.rotation.x = -k * 0.96;
-    const stroke = t * (spraying ? 10 : 3.6) + phase;
-    armL.rotation.x = -0.18 + Math.sin(stroke) * 0.5;
-    armR.rotation.x = -0.18 + Math.sin(stroke + Math.PI) * 0.5;
-    armL.rotation.y = -0.42 - Math.sin(stroke) * 0.14;
-    armR.rotation.y = 0.42 + Math.sin(stroke + Math.PI) * 0.14;
-    body.rotation.z = Math.sin(stroke) * 0.12;
-    body.rotation.x = (spraying ? -0.16 : 0.02) + Math.sin(t * 2.2 + phase) * 0.02;
+    body.rotation.set(p.bx - (spraying ? 0.05 : 0), p.by, p.bz);
     // 体型
     const b = bulk;
     torso.scale.set(1.18 * (1 + 0.42 * b), 1 * (1 + 0.14 * b), 0.86 * (1 + 0.36 * b));
@@ -437,6 +615,7 @@ function createSwimmer(opts = {}) {
     group: root,
     parts: { body, torso, belly, armL, armR, legL, legR, aura, jetGlow, nozzle, auraMat, jetGlowMat },
     update,
+    get stroke() { return curStroke; },
   };
 }
 
@@ -818,6 +997,10 @@ export function createRenderer(canvas) {
   // 相机补光：从镜头方向给主角/近景打轮廓光，避免一片暗绿
   const rimLight = new THREE.PointLight(0xe8f6ff, 2.0, 3200, 1.1);
   scene.add(rimLight);
+  // 自定义界面专用补光（只在 customize 场景启用，总灯数仍 ≤4）
+  const previewLight = new THREE.PointLight(0xfff0d8, 0, 1800, 1.2);
+  previewLight.visible = false;
+  scene.add(previewLight);
 
   const vfx = createVFX(scene, { quality, camera });
 
@@ -842,8 +1025,53 @@ export function createRenderer(canvas) {
   let gameRef = null;
   let titleX = 900;
 
-  const player = createSwimmer({ color: 0x6ff3ff, brief: 0xff5a1e, scale: 2.9 });
+  // 玩家模型可重建（自定义外观变化时）：保持 let，其余 parts 引用一律走 player.parts
+  let player = createSwimmer({ cap: DEFAULT_SETTINGS.cap, brief: DEFAULT_SETTINGS.brief, skin: DEFAULT_SETTINGS.skin, hair: DEFAULT_SETTINGS.hair, scale: 2.9 });
   scene.add(player.group);
+  let playerStyleKey = styleKeyOf(normalizeSettings(null));
+  let gameSettings = normalizeSettings(null);
+
+  // customize 预览用选手 + 机位（右侧约 3/4 处展示）
+  const previewRoot = new THREE.Group();
+  previewRoot.visible = false;
+  scene.add(previewRoot);
+  const PREVIEW_POS = new THREE.Vector3(0, CENTER3, 240);
+  // 展示支点：外层绕世界竖直轴转身，内层整体上仰（头朝上、脚朝下的展示姿态）
+  const previewPivot = new THREE.Group();
+  previewPivot.position.copy(PREVIEW_POS);
+  previewRoot.add(previewPivot);
+  const previewTilt = new THREE.Group();
+  previewPivot.add(previewTilt);
+  let preview = null;
+  let previewStyleKey = '';
+  // 展示台：背后光晕 + 脚下光环（只随 settings 换色，几何/材质各 1 份）
+  const previewHaloMat = new THREE.SpriteMaterial({
+    map: texGlow(), color: 0xffd76a, transparent: true, opacity: 0.34,
+    blending: THREE.AdditiveBlending, depthWrite: false,
+  });
+  const previewHalo = new THREE.Sprite(previewHaloMat);
+  previewHalo.scale.set(760, 620, 1);
+  previewHalo.position.set(0, CENTER3 + 26, 240 + 160);
+  previewRoot.add(previewHalo);
+  const previewRingMat = new THREE.MeshBasicMaterial({
+    color: 0xffd76a, transparent: true, opacity: 0.45,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const previewRing = new THREE.Mesh(new THREE.RingGeometry(190, 222, 48), previewRingMat);
+  previewRing.rotation.x = -Math.PI / 2;
+  previewRing.position.set(0, CENTER3 - 300, 240);
+  previewRoot.add(previewRing);
+  const previewDiscMat = new THREE.MeshBasicMaterial({
+    color: 0xffd76a, transparent: true, opacity: 0.1,
+    blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const previewDisc = new THREE.Mesh(new THREE.CircleGeometry(190, 40), previewDiscMat);
+  previewDisc.rotation.x = -Math.PI / 2;
+  previewDisc.position.set(0, CENTER3 - 301, 240);
+  previewRoot.add(previewDisc);
+  // 预览专用材质：不受光照/雾影响，隔着 customize 的暗色 UI 遮罩也能看清自定义颜色
+  const previewMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: false });
+
   const rivalRoot = new THREE.Group();
   scene.add(rivalRoot);
   const rivalModels = [];
@@ -1026,11 +1254,85 @@ export function createRenderer(canvas) {
       const arr = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of arr) mats.add(m);
     });
-    for (const m of mats) m.dispose?.();
+    for (const m of mats) {
+      if (m === swimMat || m === previewMat) continue; // 全局/常驻材质，不能 dispose
+      m.dispose?.();
+    }
     group.traverse((o) => {
       if (o.isSprite) return; // Sprite 共享内部几何，不能 dispose
       if (o.geometry && o.geometry.userData && o.geometry.userData.owned) o.geometry.dispose();
     });
+  }
+
+  /* --------------------- 选手自定义（game.settings 同步） --------------------- */
+  /** 每帧比对 game.settings：颜色类变化才重建玩家模型；泳姿变化在动画层做过渡 */
+  function syncPlayerStyle(game) {
+    const s = normalizeSettings(game?.settings);
+    gameSettings = s;
+    const key = styleKeyOf(s);
+    if (key === playerStyleKey && player) return s;
+    playerStyleKey = key;
+    if (player) { scene.remove(player.group); disposeGroup(player.group); }
+    player = createSwimmer({ cap: s.cap, brief: s.brief, skin: s.skin, hair: s.hair, stroke: s.stroke, scale: 2.9 });
+    scene.add(player.group);
+    return s;
+  }
+
+  function rebuildPreview(s) {
+    if (preview) { previewTilt.remove(preview.group); disposeGroup(preview.group); }
+    preview = createSwimmer({ cap: s.cap, brief: s.brief, skin: s.skin, hair: s.hair, stroke: s.stroke, scale: 1.75, material: previewMat });
+    previewStyleKey = styleKeyOf(s);
+    previewTilt.add(preview.group);
+    // 展示台跟着队色换（泳帽色）
+    previewHaloMat.color.setHex(s.cap);
+    previewRingMat.color.setHex(s.cap);
+    previewDiscMat.color.setHex(s.cap);
+  }
+
+  const _pv = new THREE.Vector3();
+  const _pv2 = new THREE.Vector3();
+  const _pvUp = new THREE.Vector3(0, 1, 0);
+
+  /** customize 场景：右侧约 3/4 处放一个缓慢悬浮/转身的选手，3/4 侧面机位，套用 settings */
+  function updateCustomize(game, dt) {
+    const s = syncPlayerStyle(game);
+    if (!preview || previewStyleKey !== styleKeyOf(s)) rebuildPreview(s);
+    previewRoot.visible = true;
+    rimLight.intensity = 2.2;
+
+    // 3/4 侧面机位：全身在画面右侧约 80%（避开左侧 66% 面板），朝向角色胸口高度
+    camera.position.x = damp(camera.position.x, 240, 4.2, dt);
+    camera.position.y = damp(camera.position.y, PREVIEW_POS.y + 90, 4.2, dt);
+    camera.position.z = damp(camera.position.z, PREVIEW_POS.z - 1950, 4.2, dt);
+    _pv.copy(PREVIEW_POS).sub(camera.position).normalize();
+    _pv2.crossVectors(_pv, _pvUp).normalize();
+    const dist = camera.position.distanceTo(PREVIEW_POS);
+    const halfW = Math.tan((camera.fov * Math.PI) / 360) * dist * (W / H);
+    camLookTarget.copy(PREVIEW_POS).addScaledVector(_pv2, -halfW * 0.44);
+    camLookTarget.y = PREVIEW_POS.y + 6;
+    camLook.lerp(camLookTarget, 1 - Math.exp(-5 * dt));
+    camera.lookAt(camLook);
+    camera.fov = damp(camera.fov, 36, 4, dt);
+    camera.updateProjectionMatrix();
+
+    rimLight.position.set(camera.position.x + 160, camera.position.y + 260, camera.position.z + 380);
+
+    // 展示姿态：整体上仰约 57°（头朝上），绕世界竖直轴缓慢转身（正面 3/4 为主）+ 悬浮
+    previewTilt.rotation.x = damp(previewTilt.rotation.x, -0.92, 4, dt);
+    previewPivot.rotation.y = Math.PI + Math.sin(time * 0.4) * 0.42;
+    preview.group.position.set(0, Math.sin(time * 1.15) * 16, 0);
+    preview.group.rotation.set(0, 0, 0);
+    preview.update(time, {
+      stroke: s.stroke, dt, bulk: 0.14 + Math.sin(time * 0.9) * 0.05,
+      spraying: false, overdrive: 0, hitFlash: 0,
+    });
+    // 展示台呼吸/旋转
+    previewRoot.position.set(0, 0, 0);
+    previewHaloMat.opacity = 0.3 + Math.sin(time * 1.2) * 0.05;
+    previewRingMat.opacity = 0.38 + Math.sin(time * 2.1) * 0.1;
+    previewRing.rotation.z = time * 0.35;
+    previewDiscMat.opacity = 0.08 + Math.sin(time * 2.1 + 1) * 0.03;
+    updateTheme(0, dt);
   }
 
   function buildTheme(level) {
@@ -1312,13 +1614,17 @@ export function createRenderer(canvas) {
     setSim(player.group, p.x ?? 0, p.y ?? MIDY, p.z ?? 0);
     const vz = p.vz ?? 0, vy = p.vy ?? 0;
     player.group.rotation.y = clamp(vz * 0.00026, -0.32, 0.32);
-    player.group.rotation.x = clamp(vy * 0.00034, -0.22, 0.22) - 0.34;
+    // 不同泳姿的身体姿态：仰泳几乎水平、狗刨头抬高、蛙泳起伏大
+    const stroke = gameSettings.stroke;
+    player.group.rotation.x = clamp(vy * 0.00034, -0.22, 0.22) + strokePitch(stroke);
     player.group.rotation.z = clamp(-vz * 0.0004, -0.4, 0.4);
     player.update(time, {
       bulk: playerBulk,
       spraying: !!p.spraying,
       overdrive: p.overdrive ?? 0,
       hitFlash: clamp01((p.hitFlash ?? 0) / 0.25),
+      stroke,
+      dt,
     });
   }
 
@@ -1352,14 +1658,25 @@ export function createRenderer(canvas) {
     for (const m of rivalModels) { rivalRoot.remove(m.model.group); disposeGroup(m.model.group); }
     rivalModels.length = 0;
     if (!world) return;
+    const skinKeys = Object.keys(SKINS);
+    const hairKeys = Object.keys(HAIRS);
     for (const r of world.rivals) {
-      const model = createSwimmer({ color: r.color ?? 0x6ff3ff, brief: 0x1b2640, scale: 2.4, phase: Math.random() * 6.28 });
+      // 对手：保留随机队色，但人种/发色/泳姿也随机，画面更活
+      const model = createSwimmer({
+        cap: r.color ?? 0x6ff3ff,
+        brief: 0x1b2640,
+        scale: 2.4,
+        phase: Math.random() * 6.28,
+        skin: skinKeys[(Math.random() * skinKeys.length) | 0],
+        hair: hairKeys[(Math.random() * hairKeys.length) | 0],
+        stroke: STROKE_KEYS[(Math.random() * STROKE_KEYS.length) | 0],
+      });
       model.group.visible = false;
       rivalRoot.add(model.group);
       const tag = makeNameTag(r.name, r.color ?? '#6ff3ff');
       tag.visible = false;
       rivalRoot.add(tag);
-      rivalModels.push({ model, rival: r, tag });
+      rivalModels.push({ model, rival: r, tag, stroke: model.stroke || 'free' });
     }
   }
 
@@ -1380,9 +1697,12 @@ export function createRenderer(canvas) {
       if (!visible) { item.tag.visible = false; continue; }
       setSim(item.model.group, r.x ?? 0, r.y ?? MIDY, r.z ?? 0);
       item.model.group.rotation.y = clamp((r.vz ?? 0) * 0.00026, -0.32, 0.32);
-      item.model.group.rotation.x = clamp((r.vy ?? 0) * 0.00034, -0.22, 0.22) - 0.34;
+      item.model.group.rotation.x = clamp((r.vy ?? 0) * 0.00034, -0.22, 0.22) + strokePitch(item.stroke);
       item.model.group.rotation.z = clamp(-(r.vz ?? 0) * 0.0004, -0.4, 0.4);
-      item.model.update(time + i * 0.7, { bulk: clamp01(r.bulk ?? 0), spraying: !!r.spraying, overdrive: 0, hitFlash: 0 });
+      item.model.update(time + i * 0.7, {
+        bulk: clamp01(r.bulk ?? 0), spraying: !!r.spraying, overdrive: 0, hitFlash: 0,
+        stroke: item.stroke, dt,
+      });
       // 头顶名字：世界坐标、随距离淡出
       const rx = r.x ?? 0, ry = r.y ?? MIDY, rz = r.z ?? 0;
       item.tag.position.set(rz, -ry + 96, rx);
@@ -1643,14 +1963,17 @@ export function createRenderer(canvas) {
         break;
       case 'sprayStart': {
         player.parts.nozzle.getWorldPosition(tmpV);
+        const od = (game.world?.player?.overdrive ?? 0) > 0;
         vfx.emit('sprayStart', {
           x: tmpV.x, y: tmpV.y, z: tmpV.z,
           speed: game.world?.player?.vx ?? 500,
-          overdrive: (game.world?.player?.overdrive ?? 0) > 0,
+          overdrive: od,
+          color: od ? 0xffd76a : 0xeaffb0,
         });
-        flash(0xcfe98a, 0.30);
-        addShake(1.0);
-        fovKick = 7;
+        // 短促闪白 + 更狠的 FOV 拉伸/震屏
+        flash(0xf4ffe8, 0.34);
+        addShake(1.3);
+        fovKick = 12;
         break;
       }
       case 'spray': {
@@ -1708,6 +2031,8 @@ export function createRenderer(canvas) {
   /* --------------------------------- reset --------------------------------- */
   function reset(game) {
     gameRef = game || gameRef;
+    // 新关卡：同步玩家外观（game.settings）
+    syncPlayerStyle(game);
     const level = game?.level || gameRef?.level || { theme: 'sewer', length: 26000 };
     const wantedTheme = level.theme && THEMES[level.theme] ? level.theme : 'sewer';
     const needRebuild = themeId !== wantedTheme || !themeRoot;
@@ -1724,6 +2049,7 @@ export function createRenderer(canvas) {
     titleX = 900;
     shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0;
     camLook.set(0, CENTER3 + 60, 900);
+    previewRoot.visible = false;
     vfx.reset();
     if (game?.world?.player) {
       const p = game.world.player;
@@ -1749,14 +2075,27 @@ export function createRenderer(canvas) {
     time += dt;
     if (game.quality && game.quality !== quality) applyQuality(game.quality);
     const w = game.world;
-    if (!w) {
+    const custom = game.scene === 'customize';
+    // 自定义外观：settings 变化 → 重建玩家模型（颜色类）；泳姿变化走动画层过渡
+    syncPlayerStyle(game);
+    if (!w || custom) {
       player.group.visible = false;
       for (const k of FOOD_SHAPES) foodItems[k].mesh.count = 0;
       for (const k of Object.keys(HAZ)) HAZ[k].mesh.count = 0;
       glowGeo.setDrawRange(0, 0);
       if (bossModel) bossModel.group.visible = false;
-      updateCamera(game, dt);
+      for (const m of rivalModels) { m.model.group.visible = false; m.tag.visible = false; }
+      if (custom) updateCustomize(game, dt);
+      else {
+        previewRoot.visible = false;
+        previewLight.visible = false;
+        rimLight.intensity = 2.0;
+        updateCamera(game, dt);
+      }
     } else {
+      if (previewRoot.visible) previewRoot.visible = false;
+      if (previewLight.visible) previewLight.visible = false;
+      rimLight.intensity = 2.0;
       updateCamera(game, dt);
       updatePlayer(game, dt);
       updateRivals(game, dt);

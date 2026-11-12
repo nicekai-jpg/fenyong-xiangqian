@@ -14,7 +14,7 @@ const SRC = join(ROOT, 'src');
 const DIST = join(ROOT, 'dist');
 const BUILD_DIR = join(DIST, 'share');
 
-const MODULES = ['util', 'config', 'levels', 'vfx3d', 'render3d', 'audio', 'input', 'sim', 'ui', 'main'];
+const MODULES = ['util', 'config', 'levels', 'vfx3d', 'render3d', 'splat', 'audio', 'input', 'sim', 'ui', 'main'];
 
 function transformModule(name) {
   const raw = readFileSync(join(SRC, `${name}.js`), 'utf8');
@@ -113,6 +113,17 @@ const playerGuide = `《粪涌向前》DEEP SEA DELUGE —— 玩家说明
   P / Esc ............. 暂停
   M ................... 静音
   F ................... 全屏
+
+选手自定义：
+  开始游戏后先进入「选手配置」：
+    人种/肤色（白皙/小麦/古铜/深棕）
+    发色（黑/棕/金/红/银）
+    泳帽、泳裤颜色
+    泳姿（自由泳/蛙泳/蝶泳/仰泳/狗刨）
+  不同泳姿手感略有差异：自由泳均衡、蛙泳转向灵活、蝶泳喷射最猛、仰泳巡航快、狗刨灵活但慢。
+  设置会自动记住（下次打开还是你上次选的样子）。
+
+喷射的时候，屎会真的溅到「屏幕/镜头」上，过几秒会自己往下淌掉。
 
 玩法：
   吃食物 = 回粪能 + 涨体型。体型越大喷得越猛、最高速越高，但游得更慢、更容易被吸走。

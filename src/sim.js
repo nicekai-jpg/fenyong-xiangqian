@@ -388,6 +388,15 @@ function createBoss(def) {
 /* 主更新                                                                      */
 /* ========================================================================== */
 
+/* 泳姿手感修正（由 main.js 写入 game.settings.stroke；纯 sim 运行时默认 free） */
+const STROKE_MUL = {
+  free:   { cruise: 1.05, lat: 1.00, vert: 1.00, spray: 1.00 },
+  breast: { cruise: 0.93, lat: 1.20, vert: 1.15, spray: 0.98 },
+  fly:    { cruise: 1.02, lat: 0.90, vert: 0.92, spray: 1.16 },
+  back:   { cruise: 1.12, lat: 0.95, vert: 0.90, spray: 0.95 },
+  dog:    { cruise: 0.90, lat: 1.15, vert: 1.12, spray: 1.04 },
+};
+
 export function updateSim(game, input, dt) {
   const w = game.world;
   if (!w || w.finished || game.dead) return;
@@ -450,9 +459,12 @@ function updatePlayer(game, input, dt) {
   const ix = clamp((input.axisX ?? 0) * control, -1, 1);
   const iy = clamp((input.axisY ?? 0) * control, -1, 1);
 
+  const sk = STROKE_MUL[game.settings?.stroke] || STROKE_MUL.free;
+  const cruiseBase = PHYS.CRUISE_MAX * sk.cruise;
+
   // —— 1) 左右（z）/ 上下（y）：速度目标 + 阻尼，跟手 ——
-  const latMax = PHYS.LAT_MAX * (1 - PHYS.BULK_LAT * bulk);
-  const vertMax = PHYS.VERT_MAX * (1 - PHYS.BULK_VERT * bulk);
+  const latMax = PHYS.LAT_MAX * sk.lat * (1 - PHYS.BULK_LAT * bulk);
+  const vertMax = PHYS.VERT_MAX * sk.vert * (1 - PHYS.BULK_VERT * bulk);
   p.vz = damp(p.vz, ix * latMax, PHYS.LAT_LAMBDA, dt);
   p.vy = damp(p.vy, iy * vertMax, PHYS.VERT_LAMBDA, dt);
 
@@ -466,7 +478,7 @@ function updatePlayer(game, input, dt) {
       // 只有“真正停顿后”再起喷才给冲量：否则连点空格能靠高频起喷刷速度
       const burstOk = (p.sprayRest ?? 1) >= TUNING.sprayBurstRest;
       p.sprayBurstT = burstOk ? TUNING.sprayBurstWindow : 0;
-      if (burstOk) p.vx += TUNING.sprayBurst * (1 + TUNING.sprayBurstBulk * bulk);
+      if (burstOk) p.vx += TUNING.sprayBurst * sk.spray * (1 + TUNING.sprayBurstBulk * bulk);
       p.sprayRest = 0;
       game.events.push({ type: 'sprayStart', x: p.x, y: p.y, z: p.z });
     }
@@ -476,8 +488,8 @@ function updatePlayer(game, input, dt) {
     // 喷射顶速由“推重比”决定：持续喷射会稳定在 sprayTarget 附近，
     // 而不是一路顶到 SPRAY_MAX（否则 3D 关卡 20 秒就冲完了）。
     // 体型越大 / 超载时目标更高，短时间仍能摸到 SPRAY_MAX 的爆发感。
-    const sprayTarget = PHYS.CRUISE_MAX
-      + (PHYS.SPRAY_MAX - PHYS.CRUISE_MAX)
+    const sprayTarget = cruiseBase
+      + (PHYS.SPRAY_MAX - PHYS.CRUISE_MAX) * sk.spray
         * (TUNING.sprayTopEff + TUNING.sprayTopBulk * bulk)
         * (p.overdrive > 0 ? 1.18 : 1);
     if (p.vx > sprayTarget) {
@@ -507,10 +519,10 @@ function updatePlayer(game, input, dt) {
       game.events.push({ type: 'sprayEnd', x: p.x, y: p.y, z: p.z });
     }
     // 松开喷射：高于巡航则阻尼回落，低于巡航则缓加速
-    if (p.vx > PHYS.CRUISE_MAX) {
-      p.vx += (PHYS.CRUISE_MAX - p.vx) * (1 - Math.exp(-PHYS.SPRAY_DRAG3 * dt));
+    if (p.vx > cruiseBase) {
+      p.vx += (cruiseBase - p.vx) * (1 - Math.exp(-PHYS.SPRAY_DRAG3 * dt));
     } else {
-      p.vx += (PHYS.CRUISE_MAX - p.vx) * (1 - Math.exp(-TUNING.cruiseLambda * dt));
+      p.vx += (cruiseBase - p.vx) * (1 - Math.exp(-TUNING.cruiseLambda * dt));
     }
   }
 

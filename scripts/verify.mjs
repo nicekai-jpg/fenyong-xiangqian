@@ -25,6 +25,7 @@ const stateExpr = `(() => {
     foods: w ? w.foods.length : 0, rivals: w ? w.rivals.length : 0,
     boss: w && w.boss ? { active: w.boss.active, hp: Math.round(w.boss.hp), hpMax: w.boss.hpMax, dead: w.boss.dead, phase: w.boss.phase } : null,
     result: g.result ? { score: Math.round(g.result.score), rating: g.result.rating?.key, place: g.result.place, time: +g.result.time.toFixed(1), rows: g.result.ranking?.length ?? 0, liters: g.result.stats?.sprayedLiters } : null,
+    settings: g.settings || null,
     fatal: !document.getElementById('fatal')?.hidden,
     uiChars: document.getElementById('ui')?.textContent.length ?? 0,
   };
@@ -92,6 +93,8 @@ const checks = [
     await page.wait(300);
     const b = await page.json(stateExpr);
     record('  按键后继续前进', b.x > x0 + 200, `x ${x0} → ${b.x}`);
+    const splats = await page.eval('window.__dsh.splat ? window.__dsh.splat.count : 0');
+    record('  喷射在屏幕上留下污渍', splats > 0, `splats=${splats}`);
     record('  喷射持续消耗粪能', Math.min(...fuelTrack) < 29, `fuel 序列 ${fuelTrack.join(',')}`);
     record('  仍在 play 场景', b.scene === 'play', b.scene);
     await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); await new Promise((r) => setTimeout(r, 1200)); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); return true; })()`);
@@ -169,6 +172,32 @@ const checks = [
     const camp = await page.json(`(() => { const g = window.__dsh.game; return { cleared: (g.campaign.cleared || []).length, total: Math.round(g.campaign.totalScore) }; })()`);
     record('  三关战绩齐全（3/3）', camp.cleared === 3 && camp.total > 0, JSON.stringify(camp));
     await shot(page, 'victory');
+  })],
+
+
+  ['选手自定义', async () => withPage('选手自定义：换肤色/泳姿 → 下水', '?fast=1&screen=customize', async (page) => {
+    await page.wait(900);
+    const a = await page.json(stateExpr);
+    record('  scene=customize', a.scene === 'customize', a.scene);
+    record('  自定义选项已渲染（>=20 个）', (await page.eval('document.querySelectorAll(".cust-swatch,.cust-dot,.cust-stroke").length')) >= 20);
+    // 换深棕肤色
+    await page.eval(`(() => { const b = [...document.querySelectorAll('.cust-swatch')].find((x) => x.dataset.val === 'deep'); b && b.click(); return true; })()`);
+    await page.wait(250);
+    const skin = await page.eval('window.__dsh.game.settings.skin');
+    record('  点击切换肤色生效', skin === 'deep', skin);
+    // 换蝶泳
+    await page.eval(`(() => { const b = [...document.querySelectorAll('.cust-stroke')].find((x) => x.dataset.val === 'fly'); b && b.click(); return true; })()`);
+    await page.wait(250);
+    const stroke = await page.eval('window.__dsh.game.settings.stroke');
+    record('  切换泳姿生效', stroke === 'fly', stroke);
+    await shot(page, 'customize');
+    // 下水
+    await page.eval(`(() => { const b = document.querySelector('.cust-btns .btn-primary'); b && b.click(); return true; })()`);
+    await page.wait(900);
+    const b = await page.json(stateExpr);
+    record('  下水后进入游戏（intro/play）', b.scene === 'intro' || b.scene === 'play', b.scene);
+    const kept = await page.eval('window.__dsh.game.settings');
+    record('  自定义设置带进游戏', kept && kept.skin === 'deep' && kept.stroke === 'fly', JSON.stringify(kept));
   })],
 
   ['低画质', async () => withPage('低画质模式', '?fast=1&screen=play&sim=300&quality=low', async (page) => {

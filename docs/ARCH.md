@@ -57,8 +57,23 @@ input = { axisX: -1..1,  // 左右（z 方向）
 ```js
 game = { scene, levelIndex, level, world, player, time, score, progress,
          camTarget:{x,y,z}, camera:{x,y,z,shake,zoom}, events:[], stats, flags,
-         result, dead, muted, fps, quality }
+         result, dead, muted, fps, quality,
+         settings:{ skin, hair, cap, brief, stroke } }   // 选手自定义（见 §7）
 ```
+
+### 选手自定义 `game.settings`
+```js
+{
+  skin:  'fair' | 'tan' | 'bronze' | 'deep',
+  hair:  'black' | 'brown' | 'blond' | 'red' | 'silver',
+  cap:   '#rrggbb',                        // 泳帽 / 队色
+  brief: '#rrggbb',                        // 泳裤
+  stroke:'free' | 'breast' | 'fly' | 'back' | 'dog',
+}
+```
+- 渲染层按 settings 构建/重建玩家模型（颜色变化重建，泳姿变化 0.25s 混合）。
+- 模拟层按 stroke 给手感修正（巡航/转向/喷射小幅差异，见 main.js `STROKE_INFO` 与 sim.js `STROKE_MUL`）。
+- `game.scene === 'customize'` 时渲染层画 3/4 侧面预览（无 world 也要能画）。
 
 ```js
 world = {
@@ -126,6 +141,21 @@ export function createVFX(scene, opts) -> {
 
 ---
 
+## 4.1 屏幕脏污层（src/splat.js）
+
+「屎喷到镜头上」的 2D 覆盖层：`<canvas id="splat">` 在 WebGL 之上、UI 之下。
+
+```js
+export function createSplat(canvas) -> {
+  event(ev, game),   // 吃 sim 事件：spray/sprayStart/hurt/bossHit/bossDown → 生成屏幕污渍
+  update(game, dt),  // 每帧重绘：污渍 + 下淌 + 喷射时的边缘脏污/速度线
+  reset(), clear(), setQuality('low'|'high'),
+  count, heat,       // 调试/测试用
+}
+```
+- 污渍最多 26 块，3~6 秒淡出；喷射时每 0.045s 的 spray 事件按概率在画面上溅一块。
+- 2D 层只做屏幕空间表现，不参与 3D 判定。
+
 ## 5. 文件归属
 
 ```
@@ -136,7 +166,8 @@ src/config.js              Lead     手感数值（新增 3D 常量）
 src/levels.js              Lead     关卡与食物数据（基本不变）
 src/input.js               Lead     输入（不变）
 src/util.js                Lead     工具（不变）
-src/ui.js / ui.css         Lead     DOM UI（飘字改走 game.project）
+src/ui.js / ui.css         Lead     DOM UI（含选手自定义界面）
+src/splat.js               Lead     屏幕脏污层（喷到镜头上的效果）
 src/sim.js                 sim3d-dev   3D 物理/吃喷/对手/Boss（本研究阶段重写）
 src/render3d.js            art3d-dev   3D 场景/人类角色/隧道/Boss
 src/vfx3d.js               art3d-dev   粒子/冲击波/爆炸特效
@@ -150,6 +181,7 @@ test/ scripts/             Lead
 ## 6. 验收
 
 1. `node test/smoke.mjs` 全绿（3D 版用例：前进、左右移动、吃、喷、Boss、三关可通关）。
+   自定义：`?fast=1&screen=customize` 能选肤色/发色/泳帽/泳裤/泳姿，下水后设置生效。
 2. `node scripts/playtest.mjs` 三关 bot 可通关，用时 30–60s/关。
 3. `node scripts/verify.mjs` 全绿 + 截图里能明显看出：3D 纵深、人类主角、喷射爆炸。
 4. 60fps（`game.fps ≥ 55`），无控制台报错。

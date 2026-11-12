@@ -113,6 +113,7 @@ export function createVFX(scene, opts = {}) {
   const cLife = new Float32Array(MAXC);
   const cMax = new Float32Array(MAXC);
   const cSize = new Float32Array(MAXC);
+  const cGrow = new Uint8Array(MAXC); // 1 = 朝镜头飞来的碎块：越飞越大（近平面处淡出）
   const cRot = new Float32Array(MAXC * 3);
   const cRotV = new Float32Array(MAXC * 3);
   let cHead = 0;
@@ -208,6 +209,7 @@ export function createVFX(scene, opts = {}) {
     cLife[i] = o.life;
     cMax[i] = o.life;
     cSize[i] = o.size ?? 14;
+    cGrow[i] = o.grow ? 1 : 0;
     cRot[i3] = rand(0, 6.28); cRot[i3 + 1] = rand(0, 6.28); cRot[i3 + 2] = rand(0, 6.28);
     cRotV[i3] = rand(-7, 7); cRotV[i3 + 1] = rand(-7, 7); cRotV[i3 + 2] = rand(-7, 7);
     const c = toRGB(o.color ?? COL.filth);
@@ -260,6 +262,52 @@ export function createVFX(scene, opts = {}) {
     }
   }
 
+  /**
+   * 「喷到屏幕上」：朝镜头（three 的 -z）甩一批液滴 + 大碎块。
+   * 负 z 速度 → 越飞越近、尺寸越来越大、靠近近平面时自动淡出/缩小消失；
+   * 碎块带 grow 标记，在 update 里随时间放大，到近平面被 d2 衰减吃掉。
+   */
+  function spawnToward(x, y, z, o = {}) {
+    const n = Math.max(0, Math.round(o.n ?? 8));
+    const spd = o.speed ?? 2400;
+    const spread = o.spread ?? 70;
+    const col = o.color;
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, 6.283), r = Math.sqrt(Math.random());
+      spawn({
+        x: x + Math.cos(a) * r * spread,
+        y: y + Math.sin(a) * r * spread * 0.8,
+        z: z + rand(-30, 30),
+        vx: Math.cos(a) * rand(40, 300),
+        vy: Math.sin(a) * rand(30, 240),
+        vz: -spd * rand(0.55, 1.35),
+        life: rand(0.34, 0.68),
+        s0: rand(4, 14),
+        s1: rand(90, 220), // 越大 → 越像糊了一脸
+        color: col ?? pick([COL.filth, COL.filthDark, COL.acidBright]),
+        drag: 0.32,
+        grav: -30,
+        alpha: 0.94,
+      });
+    }
+    const cn = Math.max(0, Math.round(o.chunks ?? 0));
+    for (let i = 0; i < cn; i++) {
+      const a = rand(0, 6.283), r = Math.sqrt(Math.random());
+      spawnChunk({
+        x: x + Math.cos(a) * r * spread * 0.8,
+        y: y + Math.sin(a) * r * spread * 0.8,
+        z: z + rand(-20, 20),
+        vx: Math.cos(a) * rand(40, 240),
+        vy: Math.sin(a) * rand(30, 200),
+        vz: -spd * rand(0.4, 1.1),
+        life: rand(0.4, 0.9),
+        size: rand(o.chunkMin ?? 7, o.chunkMax ?? 18),
+        grow: true,
+        color: Math.random() < 0.22 ? COL.acid : COL.filthDark,
+      });
+    }
+  }
+
   function emitSpray(x, y, z, o = {}) {
     const boost = o.power ?? 1;
     const speed = 430 + (o.speed ?? 0) * 0.42 + (o.burst ? 420 : 0);
@@ -300,6 +348,15 @@ export function createVFX(scene, opts = {}) {
       });
     }
     if (Math.random() < 0.45) emitBubbles(x, y, z, 2, COL.acidBright, 26);
+    // 持续喷射：每波也甩几颗朝镜头飞，形成“迎面喷来”的尾流压迫感
+    const towardChunks = (o.power ?? 1) >= 0.9 ? (quality === 'low' ? 0 : 1) : 0;
+    spawnToward(x, y, z, {
+      n: quality === 'low' ? 2 : 4,
+      chunks: towardChunks,
+      speed: 1750 + (o.speed ?? 0) * 0.25,
+      spread: 46,
+      color: o.overdrive ? COL.gold : undefined,
+    });
   }
 
   /* --------------------------------- emit --------------------------------- */
@@ -312,7 +369,7 @@ export function createVFX(scene, opts = {}) {
         break;
 
       case 'sprayStart': {
-        const n = quality === 'low' ? 90 : 170;
+        const n = quality === 'low' ? 100 : 190;
         const speed = 520 + (o.speed ?? 0) * 0.5;
         for (let i = 0; i < n; i++) {
           const a = rand(0, 6.283), r = rand(0, 1);
@@ -329,7 +386,7 @@ export function createVFX(scene, opts = {}) {
           });
         }
         // 污物块爆发
-        const cn = quality === 'low' ? 26 : 64;
+        const cn = quality === 'low' ? 30 : 76;
         for (let i = 0; i < cn; i++) {
           const a = rand(0, 6.283), r = rand(0.15, 1);
           spawnChunk({
@@ -342,11 +399,24 @@ export function createVFX(scene, opts = {}) {
             color: Math.random() < 0.25 ? COL.acid : COL.filth,
           });
         }
-        emitBubbles(x, y, z, quality === 'low' ? 18 : 44, COL.acidBright, 60);
+        emitBubbles(x, y, z, quality === 'low' ? 20 : 52, COL.acidBright, 60);
+        // ★ 朝镜头甩：液滴 + 大碎块（负 z、变大、近平面淡出）
+        spawnToward(x, y, z, {
+          n: quality === 'low' ? 26 : 58,
+          chunks: quality === 'low' ? 4 : 13,
+          speed: 2900,
+          spread: 120,
+          chunkMin: 10,
+          chunkMax: 28,
+          color: o.overdrive ? COL.gold : undefined,
+        });
         // 膨胀冲击波环（两个，不同速度）
-        emitRing({ x, y, z, radius: 460, life: 0.55, color: o.color ?? 0xd8ff8a, alpha: 1 });
-        emitRing({ x, y, z, radius: 280, life: 0.85, color: 0xffffff, alpha: 0.7 });
-        emitBall({ x, y, z, radius: 420, life: 0.5, color: o.overdrive ? 0xffd76a : 0xb7ff6a, alpha: 0.55 });
+        emitRing({ x, y, z, radius: 520, life: 0.55, color: o.color ?? 0xd8ff8a, alpha: 1 });
+        emitRing({ x, y, z, radius: 300, life: 0.85, color: 0xffffff, alpha: 0.8 });
+        // 更靠镜头的一环：正对镜头炸开，铺满屏幕的“糊脸”冲击
+        emitRing({ x, y, z: z - 300, radius: 1000, life: 0.46, color: o.overdrive ? 0xffd76a : 0xeaffb0, alpha: 0.75 });
+        emitRing({ x, y, z: z - 170, radius: 720, life: 0.34, color: 0xffffff, alpha: 0.6 });
+        emitBall({ x, y, z, radius: 460, life: 0.5, color: o.overdrive ? 0xffd76a : 0xb7ff6a, alpha: 0.6 });
         break;
       }
 
@@ -397,7 +467,7 @@ export function createVFX(scene, opts = {}) {
       }
 
       case 'hit': {
-        for (let i = 0; i < (quality === 'low' ? 18 : 38); i++) {
+        for (let i = 0; i < (quality === 'low' ? 18 : 44); i++) {
           const a = rand(0, 6.283);
           spawn({
             x, y, z,
@@ -406,7 +476,17 @@ export function createVFX(scene, opts = {}) {
             color: Math.random() < 0.5 ? COL.red : COL.gold, drag: 2.0, grav: -120, alpha: 1,
           });
         }
+        // 受击溅出碎块（低画质也给几块）
+        for (let i = 0; i < (quality === 'low' ? 3 : 9); i++) {
+          spawnChunk({
+            x: x + rand(-24, 24), y: y + rand(-24, 24), z: z + rand(-16, 16),
+            vx: rand(-320, 320), vy: rand(-280, 340), vz: rand(-340, 340),
+            life: rand(0.35, 0.8), size: rand(8, 20),
+            color: Math.random() < 0.5 ? COL.red : COL.filth,
+          });
+        }
         emitRing({ x, y, z, radius: 190, life: 0.4, color: 0xff5a4d, alpha: 0.8 });
+        emitRing({ x, y, z, radius: 340, life: 0.3, color: 0xffffff, alpha: 0.5 });
         break;
       }
 
@@ -426,16 +506,26 @@ export function createVFX(scene, opts = {}) {
       }
 
       case 'bossHit': {
-        for (let i = 0; i < (quality === 'low' ? 20 : 46); i++) {
+        for (let i = 0; i < (quality === 'low' ? 24 : 58); i++) {
           const a = rand(0, 6.283);
           spawn({
             x: x + rand(-40, 40), y: y + rand(-40, 40), z: z + rand(-20, 20),
-            vx: Math.cos(a) * rand(80, 520), vy: Math.sin(a) * rand(80, 480), vz: rand(-300, 300),
-            life: rand(0.25, 0.8), s0: rand(10, 28), s1: rand(30, 90),
+            vx: Math.cos(a) * rand(80, 560), vy: Math.sin(a) * rand(80, 500), vz: rand(-360, 360),
+            life: rand(0.25, 0.85), s0: rand(10, 28), s1: rand(30, 100),
             color: pick([COL.white, COL.gold, COL.acidBright]), drag: 1.6, grav: -40, alpha: 1,
           });
         }
+        // Boss 受击：碎块 + 二次冲击环，读感更重
+        for (let i = 0; i < (quality === 'low' ? 4 : 12); i++) {
+          spawnChunk({
+            x: x + rand(-52, 52), y: y + rand(-52, 52), z: z + rand(-28, 28),
+            vx: rand(-420, 420), vy: rand(-380, 440), vz: rand(-380, 380),
+            life: rand(0.45, 1.0), size: rand(12, 30),
+            color: Math.random() < 0.5 ? COL.gold : COL.filth,
+          });
+        }
         emitRing({ x, y, z, radius: 300, life: 0.45, color: 0xffe08a, alpha: 0.9 });
+        emitRing({ x, y, z, radius: 520, life: 0.3, color: 0xffffff, alpha: 0.6 });
         emitBubbles(x, y, z, 10, COL.gold, 80);
         break;
       }
@@ -566,7 +656,13 @@ export function createVFX(scene, opts = {}) {
       cPos[i3] += cVel[i3] * dt;
       cPos[i3 + 1] += cVel[i3 + 1] * dt;
       cPos[i3 + 2] += cVel[i3 + 2] * dt;
-      let sc = cSize[i] * Math.min(1, (cLife[i] / cMax[i]) * 1.6);
+      let sc;
+      if (cGrow[i]) {
+        // 朝镜头飞的碎块：越飞越大（0.35x → 约 2.6x）；靠近近平面时被下面的 d2 衰减收掉
+        sc = cSize[i] * (0.35 + (1 - cLife[i] / cMax[i]) * 2.25);
+      } else {
+        sc = cSize[i] * Math.min(1, (cLife[i] / cMax[i]) * 1.6);
+      }
       if (camera) {
         const dx = cPos[i3] - camera.position.x, dy = cPos[i3 + 1] - camera.position.y, dz = cPos[i3 + 2] - camera.position.z;
         const d2 = dx * dx + dy * dy + dz * dz;

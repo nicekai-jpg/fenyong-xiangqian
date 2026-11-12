@@ -59,6 +59,16 @@ html, body {
   outline: none;
 }
 
+/* 屏幕脏污层：叠在 WebGL 上、UI 下 */
+#splat {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 5;
+  pointer-events: none;
+}
+
 /* UI 覆盖层：与 canvas 完全重合，坐标按 1600x900 逻辑像素布局 */
 .ui-root {
   position: absolute;

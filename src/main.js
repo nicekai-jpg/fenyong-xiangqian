@@ -6,6 +6,7 @@ import { VIEW, WATER, PHYS, CAM, TUNNEL, PALETTE, SCORE } from './config.js';
 import { clamp, formatTime } from './util.js';
 import { createInput } from './input.js';
 import { createRenderer } from './render3d.js';
+import { createSplat } from './splat.js';
 
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
@@ -19,7 +20,29 @@ const params = new URLSearchParams(location.search);
 
 const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
-const SCENES = ['boot', 'title', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'gameover', 'victory'];
+const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'gameover', 'victory'];
+
+/* ------------------------------ 选手配置 ------------------------------ */
+const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free' };
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem('dsh.swimmer');
+    if (raw) return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch { /* file:// 下可能没有 localStorage */ }
+  return { ...DEFAULT_SETTINGS };
+}
+function saveSettings(s) {
+  try { localStorage.setItem('dsh.swimmer', JSON.stringify(s)); } catch { /* ignore */ }
+}
+
+/** 泳姿手感修正（模拟层会读取 game.settings.stroke 应用） */
+const STROKE_INFO = {
+  free:   { name: '自由泳', desc: '均衡：巡航/转向/喷射都不偏科',        cruise: 1.05, lat: 1.0,  vert: 1.0,  spray: 1.0 },
+  breast: { name: '蛙泳',   desc: '转向灵活，速度稍慢',                  cruise: 0.93, lat: 1.2,  vert: 1.15, spray: 0.98 },
+  fly:    { name: '蝶泳',   desc: '喷射最猛，转向偏钝',                  cruise: 1.02, lat: 0.9,  vert: 0.92, spray: 1.16 },
+  back:   { name: '仰泳',   desc: '巡航最快，喷射一般',                  cruise: 1.12, lat: 0.95, vert: 0.9,  spray: 0.95 },
+  dog:    { name: '狗刨',   desc: '灵活但慢，喷射有点滑稽',              cruise: 0.9,  lat: 1.15, vert: 1.12, spray: 1.04 },
+};
 
 const game = {
   scene: 'boot',
@@ -40,16 +63,29 @@ const game = {
   dead: false,
   muted: false,
   campaign: { cleared: [], totalScore: 0 },
+  settings: loadSettings(),
   quality: params.get('quality') || 'high',
 };
 
 /* ------------------------------ 模块实例 ------------------------------ */
 const audio = createAudio();
 const renderer = createRenderer(canvas);
+const splat = createSplat(document.getElementById('splat'));
 const input = createInput(window, canvas);
 
 const handlers = {
   onStartLevel(i) { audio.unlock(); startLevel(i); },
+  onCustomize() { setScene('customize'); },
+  onSettingsChange(next) {
+    game.settings = { ...game.settings, ...next };
+    saveSettings(game.settings);
+  },
+  onStartGame(next) {
+    game.settings = { ...game.settings, ...(next || {}) };
+    saveSettings(game.settings);
+    audio.unlock();
+    startLevel(0);
+  },
   onResume() { setScene('play'); },
   onRestart() { startLevel(game.levelIndex); },
   onNextLevel() { goNextLevel(); },
@@ -73,6 +109,10 @@ function setScene(name) {
       case 'title':
         audio.startMusic?.('title');
         ui.showTitle?.();
+        break;
+      case 'customize':
+        audio.startMusic?.('title');
+        ui.showCustomize?.(game.settings, game, STROKE_INFO);
         break;
       case 'intro':
         ui.showIntro?.(game.level);
@@ -139,6 +179,7 @@ function startLevel(index) {
     z: (game.player.z ?? 0) * CAM_LAT,
   };
   renderer.reset?.(game);
+  splat.reset();
   ui.setHUDVisible?.(false);
   setScene('intro');
   return level;
@@ -196,6 +237,7 @@ function flushEvents() {
       audio.playEvent?.(ev);
       renderer.handleEvent?.(ev);
       ui.handleEvent?.(ev);
+      splat.event(ev, game);
       if (ev.type === 'spray') {
         // 喷射升数由 sim 统计（game.stats.sprayLiters），这里不要重复累加
       } else if (ev.type === 'combo') {
@@ -255,6 +297,10 @@ function handleSceneKeys() {
       break;
     case 'title':
       if (input.consume('confirm') || input.consume('spray')) { audio.unlock(); startLevel(0); }
+      break;
+    case 'customize':
+      if (input.consume('confirm') || input.consume('spray')) handlers.onStartGame(game.settings);
+      else if (input.consume('pause')) setScene('title');
       break;
     case 'intro':
       if (input.consume('confirm') || input.consume('spray')) setScene('play');
@@ -344,6 +390,7 @@ function frame(now) {
   writeStatus(dt);
   try {
     renderer.draw?.(game, dt);
+    splat.update?.(game, dt);
     ui.update?.(game, dt);
   } catch (err) {
     fatal(err);
@@ -361,6 +408,7 @@ function applyScreenParam() {
   if (!screen) return false;
   try {
     if (screen === 'title') { setScene('title'); return true; }
+    if (screen === 'customize') { setScene('customize'); return true; }
     const levelParam = params.get('level');
     let li = levelParam != null ? Number(levelParam) : screen === 'boss' ? 2 : 0;
     li = clamp(li | 0, 0, LEVELS.length - 1);
@@ -461,7 +509,8 @@ function writeStatus(dt) {
   if (statusT > 0) return;
   statusT = 0.1;
   try {
-    statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+    statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
+      settings: game.settings, splats: splat.count, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
@@ -469,7 +518,8 @@ function writeStatus(dt) {
 window.__dsh = {
   game, LEVELS, getLevel,
   setScene, startLevel, goNextLevel, toggleMute,
-  input, audio, renderer, ui, get vfx() { return renderer.vfx; },
+  input, audio, renderer, ui, splat, STROKE_INFO, handlers,
+  get vfx() { return renderer.vfx; },
   handlers,
   simStep(n = 1, dt = FIXED_DT) {
     for (let i = 0; i < n; i++) { updateSim(game, input, dt); flushEvents(); }
@@ -482,6 +532,7 @@ window.__dsh = {
 
 /* ------------------------------ go ------------------------------ */
 if (params.get('mute') === '1') { audio.setMuted?.(true); game.muted = true; }
+splat.setQuality?.(game.quality);
 ui.setMuted?.(audio.muted ?? false);
 setScene('boot');
 requestAnimationFrame(frame);

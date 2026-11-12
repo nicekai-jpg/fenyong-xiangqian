@@ -212,7 +212,7 @@ export function createUI(root, handlers = {}) {
       </div>`;
 
     const menu = screen.querySelector('.title-menu');
-    const start = mkBtn('btn-primary btn-lg', '<span class="btn-main">开始游戏</span><span class="btn-sub mono">START · ENTER</span>', () => call('onStartLevel', 0));
+    const start = mkBtn('btn-primary btn-lg', '<span class="btn-main">开始游戏</span><span class="btn-sub mono">SELECT SWIMMER · ENTER</span>', () => call('onCustomize'));
     const help = mkBtn('', '<span class="btn-main">操作说明</span><span class="btn-sub mono">HOW TO PLAY</span>', () => {
       helpOpen = !helpOpen;
       screen.classList.toggle('help-open', helpOpen);
@@ -946,8 +946,100 @@ export function createUI(root, handlers = {}) {
     }
   }
 
+
+  /* ==========================================================================
+   * CUSTOMIZE —— 选手自定义（人种/肤色/发色/泳帽/泳裤/泳姿）
+   * ======================================================================== */
+  function showCustomize(settings, game, strokeInfo) {
+    clear('customize');
+    const s = { ...(settings || {}) };
+    const info = strokeInfo || {};
+    const SKINS = [
+      { id: 'fair', name: '白皙', color: '#ffe0c4' },
+      { id: 'tan', name: '小麦', color: '#e6b48a' },
+      { id: 'bronze', name: '古铜', color: '#c68a5a' },
+      { id: 'deep', name: '深棕', color: '#8a5a38' },
+    ];
+    const HAIRS = [
+      { id: 'black', name: '黑发', color: '#151210' },
+      { id: 'brown', name: '棕发', color: '#5a3a22' },
+      { id: 'blond', name: '金发', color: '#d9b45a' },
+      { id: 'red', name: '红发', color: '#a8402a' },
+      { id: 'silver', name: '银发', color: '#c9c9c9' },
+    ];
+    const CAPS = ['#ffd76a', '#6ff3ff', '#ff7ac8', '#b7ff6a', '#a98bff', '#f4efe3'];
+    const BRIEFS = ['#ff5a1e', '#1b2640', '#6ff3ff', '#b7ff6a', '#ff7ac8', '#0b0f14'];
+    const STROKES = [
+      { id: 'free', name: '自由泳', en: 'FREESTYLE' },
+      { id: 'breast', name: '蛙泳', en: 'BREASTSTROKE' },
+      { id: 'fly', name: '蝶泳', en: 'BUTTERFLY' },
+      { id: 'back', name: '仰泳', en: 'BACKSTROKE' },
+      { id: 'dog', name: '狗刨', en: 'DOGPADDLE' },
+    ];
+
+    const swatch = (list, current, key) => list.map((it) => `
+      <button type="button" class="clickable cust-swatch ${current === it.id ? 'sel' : ''}"
+        data-key="${key}" data-val="${it.id}" title="${it.name}">
+        <i style="background:${it.color}"></i><span>${it.name}</span>
+      </button>`).join('');
+
+    const dot = (list, current, key) => list.map((c) => `
+      <button type="button" class="clickable cust-dot ${String(current).toLowerCase() === c.toLowerCase() ? 'sel' : ''}"
+        data-key="${key}" data-val="${c}" title="${c}"><i style="background:${c}"></i></button>`).join('');
+
+    const stroke = (id) => {
+      const st = info[id] || {};
+      const active = (s.stroke || 'free') === id;
+      return `<button type="button" class="clickable cust-stroke ${active ? 'sel' : ''}" data-key="stroke" data-val="${id}">
+        <b>${(STROKES.find((x) => x.id === id) || {}).name || id}</b>
+        <em class="mono">${(STROKES.find((x) => x.id === id) || {}).en || ''}</em>
+        <span>${st.desc || ''}</span>
+      </button>`;
+    };
+
+    screen.innerHTML = `
+      <div class="cust-screen">
+        <div class="cust-head">
+          <div class="cust-kicker mono">SWIMMER SETUP · 选手配置</div>
+          <h2 class="cust-title">先挑个人，再挑个泳姿</h2>
+          <div class="cust-sub">人种肤色、发色、泳帽泳裤、泳姿都能换。不同泳姿手感略有差异，选你顺手的。</div>
+        </div>
+        <div class="cust-body">
+          <div class="cust-left">
+            <div class="cust-row"><div class="cust-label">人种 / 肤色 <em class="mono">SKIN</em></div><div class="cust-opts">${swatch(SKINS, s.skin, 'skin')}</div></div>
+            <div class="cust-row"><div class="cust-label">发色 <em class="mono">HAIR</em></div><div class="cust-opts">${swatch(HAIRS, s.hair, 'hair')}</div></div>
+            <div class="cust-row"><div class="cust-label">泳帽 <em class="mono">CAP</em></div><div class="cust-opts">${dot(CAPS, s.cap, 'cap')}</div></div>
+            <div class="cust-row"><div class="cust-label">泳裤 <em class="mono">BRIEF</em></div><div class="cust-opts">${dot(BRIEFS, s.brief, 'brief')}</div></div>
+          </div>
+          <div class="cust-right">
+            <div class="cust-label">泳姿 <em class="mono">STROKE</em></div>
+            <div class="cust-strokes">${STROKES.map((x) => stroke(x.id)).join('')}</div>
+          </div>
+        </div>
+        <div class="cust-actions">
+          <div class="cust-note mono">ENTER 下水 · ESC 返回标题 · 设置会自动保存</div>
+          <div class="cust-btns"></div>
+        </div>
+      </div>`;
+
+    const btns = screen.querySelector('.cust-btns');
+    btns.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">下水</span><span class="btn-sub mono">DIVE · ENTER</span>', () => call('onStartGame', { ...s })));
+    btns.appendChild(mkBtn('', '<span class="btn-main">返回标题</span><span class="btn-sub mono">TITLE · ESC</span>', () => call('onTitle')));
+
+    screen.querySelectorAll('[data-key]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        const key = b.dataset.key;
+        const val = b.dataset.val;
+        s[key] = val;
+        screen.querySelectorAll(`[data-key="${key}"]`).forEach((x) => x.classList.toggle('sel', x.dataset.val === val));
+        try { call('onSettingsChange', { ...s }); } catch (err) { console.error(err); }
+      });
+    });
+  }
+
   return {
-    showBoot, showTitle, showIntro, showPlay, showPause, showResults, showGameOver,
+    showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
     update, handleEvent, toast, setMuted, setHUDVisible,
   };
