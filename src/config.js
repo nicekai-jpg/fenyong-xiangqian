@@ -49,6 +49,21 @@ export const PHYS = {
 
   PLAYER_X0: 300,          // 出生点
   PLAYER_R: 34,            // 基础碰撞半径
+
+  // ---- 3D 追尾版新增 ----
+  CRUISE_ACC: 900,        // 自动向前的加速（收敛到 CRUISE_MAX）
+  CRUISE_MAX: 420,        // 基础巡航速度
+  LAT_MAX: 620,           // 左右最大速度
+  LAT_LAMBDA: 10,         // 左右响应（越大越跟手）
+  VERT_MAX: 520,          // 上下最大速度
+  VERT_LAMBDA: 10,
+  SPRAY_ACC3: 2600,       // 喷射加速度
+  SPRAY_MAX: 1250,        // 喷射时最高速
+  SPRAY_DRAG3: 1.9,       // 松开喷射后的速度回落
+  BULK_LAT: 0.30,         // 体型对左右速度的惩罚
+  BULK_VERT: 0.24,        // 体型对上下速度的惩罚
+  EAT_RADIUS3: 1.02,      // 3D 吃食物判定倍率
+  HIT_RADIUS3: 0.96,
 };
 
 /** 竞速对手 AI 参数 */
@@ -63,6 +78,21 @@ export const RIVAL = {
   FUEL_MAX: 100,
   SIGHT: 1000,             // 找食物的视野
   EAT_RADIUS_K: 1.18,
+};
+
+/** 3D 隧道参数（追尾视角） */
+export const TUNNEL = {
+  RADIUS: 360,          // 隧道横截面半径（视觉）
+  Z_MIN: -340,          // 横向（左右）钳制
+  Z_MAX: 340,
+  TOP: 150,             // 垂直上限（屏幕上方）
+  BOTTOM: 830,          // 垂直下限
+  CAM_BACK: 1100,       // 相机在玩家后方多远
+  CAM_UP: 150,          // 相机比玩家高多少
+  CAM_LAT: 0.55,        // 相机横向跟随比例
+  CAM_LAMBDA: 5.0,      // 相机平滑系数
+  FOV: 60,              // 基础视野
+  FOV_SPRAY: 72,        // 喷射时视野（拉伸速度感）
 };
 
 /** 摄像机 */

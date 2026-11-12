@@ -1,0 +1,654 @@
+// ============================================================================
+// vfx3d.js —— 3D 粒子 / 污物块 / 冲击波 / 气泡（正式实现，art3d-dev）
+// 契约（docs/ARCH.md §4）：createVFX(scene, opts) -> { emit, update, reset, setQuality }
+// 说明：
+//   * 只由 render3d 调用；所有坐标都是 Three.js 世界坐标（render3d 负责 sim→three）。
+//   * 粒子池上限：high 1500 / low 600；污物块 InstancedMesh：high 160 / low 60。
+//   * 低画质（?quality=low）粒子减半，但冲击波/闪光/震屏由 render3d 保留。
+// ============================================================================
+import { clamp, lerp, rand } from './util.js';
+
+const POOL = { high: 1500, low: 600 };
+const CHUNKS = { high: 160, low: 60 };
+const RINGS = 10;
+const MAXP = POOL.high;
+const MAXC = CHUNKS.high;
+
+// 粒子颜色（0..1 RGB），避免每帧 new THREE.Color
+const COL = {
+  filth: [0.52, 0.38, 0.16],
+  filthDark: [0.30, 0.22, 0.09],
+  acid: [0.62, 0.92, 0.20],
+  acidBright: [0.80, 1.00, 0.42],
+  gold: [1.00, 0.83, 0.34],
+  cyan: [0.45, 0.95, 1.00],
+  white: [1.00, 0.98, 0.92],
+  red: [1.00, 0.28, 0.20],
+  pink: [1.00, 0.48, 0.80],
+  purple: [0.68, 0.44, 1.00],
+};
+
+function toRGB(c) {
+  if (Array.isArray(c)) return c;
+  if (typeof c === 'number') {
+    return [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+  }
+  if (c && typeof c === 'object' && 'r' in c) return [c.r, c.g, c.b];
+  return COL.acid;
+}
+function pick(list) { return list[(Math.random() * list.length) | 0]; }
+
+export function createVFX(scene, opts = {}) {
+  const camera = opts.camera || null;
+  let quality = opts.quality === 'low' ? 'low' : 'high';
+  let poolSize = POOL[quality];
+  let chunkCap = CHUNKS[quality];
+  let head = 0;
+
+  /* ------------------------------ 粒子 Points ------------------------------ */
+  const pos = new Float32Array(MAXP * 3);
+  const col = new Float32Array(MAXP * 3);
+  const aSize = new Float32Array(MAXP);
+  const aAlpha = new Float32Array(MAXP);
+  const vel = new Float32Array(MAXP * 3);
+  const life = new Float32Array(MAXP);
+  const maxLife = new Float32Array(MAXP);
+  const sz0 = new Float32Array(MAXP);
+  const sz1 = new Float32Array(MAXP);
+  const drag = new Float32Array(MAXP);
+  const grav = new Float32Array(MAXP);
+  const alpha0 = new Float32Array(MAXP);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(aSize, 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(aAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e7);
+
+  const pointsMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    vertexShader: `
+      attribute vec3 aColor;
+      attribute float aSize;
+      attribute float aAlpha;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vColor = aColor;
+        vAlpha = aAlpha;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = min(aSize * (780.0 / max(1.0, -mv.z)), 170.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vec2 c = gl_PointCoord - vec2(0.5);
+        float d = length(c);
+        float a = smoothstep(0.5, 0.06, d) * vAlpha;
+        if (a < 0.012) discard;
+        gl_FragColor = vec4(vColor, a);
+      }`,
+  });
+  const points = new THREE.Points(geo, pointsMat);
+  points.frustumCulled = false;
+  points.renderOrder = 5;
+  scene.add(points);
+
+  /* --------------------------- 污物块 InstancedMesh --------------------------- */
+  const chunkGeo = new THREE.BoxGeometry(1, 1, 1);
+  const chunkMat = new THREE.MeshLambertMaterial({ flatShading: true });
+  const chunkMesh = new THREE.InstancedMesh(chunkGeo, chunkMat, MAXC);
+  chunkMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  chunkMesh.frustumCulled = false;
+  chunkMesh.renderOrder = 4;
+  scene.add(chunkMesh);
+  const cPos = new Float32Array(MAXC * 3);
+  const cVel = new Float32Array(MAXC * 3);
+  const cLife = new Float32Array(MAXC);
+  const cMax = new Float32Array(MAXC);
+  const cSize = new Float32Array(MAXC);
+  const cRot = new Float32Array(MAXC * 3);
+  const cRotV = new Float32Array(MAXC * 3);
+  let cHead = 0;
+  let colorDirty = false;
+  const dummy = new THREE.Object3D();
+  const tmpColor = new THREE.Color();
+
+  // 初始全隐藏 & 默认颜色
+  for (let i = 0; i < MAXC; i++) {
+    dummy.position.set(0, -100000, 0);
+    dummy.scale.setScalar(0.0001);
+    dummy.updateMatrix();
+    chunkMesh.setMatrixAt(i, dummy.matrix);
+    chunkMesh.setColorAt(i, tmpColor.setRGB(0.5, 0.4, 0.2));
+  }
+  chunkMesh.instanceMatrix.needsUpdate = true;
+  if (chunkMesh.instanceColor) chunkMesh.instanceColor.needsUpdate = true;
+
+  /* ------------------------------- 冲击波环 ------------------------------- */
+  const rings = [];
+  const ringGeo = new THREE.RingGeometry(0.74, 1.0, 40);
+  for (let i = 0; i < RINGS; i++) {
+    const m = new THREE.Mesh(
+      ringGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    m.visible = false;
+    m.frustumCulled = false;
+    m.renderOrder = 6;
+    scene.add(m);
+    rings.push({ mesh: m, life: 0, max: 1, radius: 100, color: new THREE.Color(), thin: 1 });
+  }
+  let ringHead = 0;
+
+  /* ------------------------------ 冲击球（线框） ------------------------------ */
+  const balls = [];
+  const ballGeo = new THREE.SphereGeometry(1, 14, 8);
+  for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(
+      ballGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        wireframe: true,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    );
+    m.visible = false;
+    m.frustumCulled = false;
+    m.renderOrder = 6;
+    scene.add(m);
+    balls.push({ mesh: m, life: 0, max: 1, radius: 100 });
+  }
+  let ballHead = 0;
+
+  /* -------------------------------- 发射内核 -------------------------------- */
+  const tmpV = new THREE.Vector3();
+
+  function spawn(o) {
+    const i = head;
+    head = (head + 1) % poolSize;
+    const i3 = i * 3;
+    pos[i3] = o.x; pos[i3 + 1] = o.y; pos[i3 + 2] = o.z;
+    vel[i3] = o.vx || 0; vel[i3 + 1] = o.vy || 0; vel[i3 + 2] = o.vz || 0;
+    const c = toRGB(o.color);
+    col[i3] = c[0]; col[i3 + 1] = c[1]; col[i3 + 2] = c[2];
+    life[i] = o.life;
+    maxLife[i] = o.life;
+    sz0[i] = o.s0 ?? 10;
+    sz1[i] = o.s1 ?? o.s0 ?? 10;
+    drag[i] = o.drag ?? 1.0;
+    grav[i] = o.grav ?? -220;
+    alpha0[i] = o.alpha ?? 1;
+    aSize[i] = sz0[i];
+    aAlpha[i] = alpha0[i];
+  }
+
+  function spawnChunk(o) {
+    const i = cHead;
+    cHead = (cHead + 1) % chunkCap;
+    const i3 = i * 3;
+    cPos[i3] = o.x; cPos[i3 + 1] = o.y; cPos[i3 + 2] = o.z;
+    cVel[i3] = o.vx || 0; cVel[i3 + 1] = o.vy || 0; cVel[i3 + 2] = o.vz || 0;
+    cLife[i] = o.life;
+    cMax[i] = o.life;
+    cSize[i] = o.size ?? 14;
+    cRot[i3] = rand(0, 6.28); cRot[i3 + 1] = rand(0, 6.28); cRot[i3 + 2] = rand(0, 6.28);
+    cRotV[i3] = rand(-7, 7); cRotV[i3 + 1] = rand(-7, 7); cRotV[i3 + 2] = rand(-7, 7);
+    const c = toRGB(o.color ?? COL.filth);
+    chunkMesh.setColorAt(i, tmpColor.setRGB(c[0], c[1], c[2]));
+    colorDirty = true;
+  }
+
+  function emitRing(o) {
+    const r = rings[ringHead];
+    ringHead = (ringHead + 1) % RINGS;
+    r.life = o.life ?? 0.7;
+    r.max = r.life;
+    r.radius = o.radius ?? 200;
+    r.thin = o.thin ?? 1;
+    r.mesh.visible = true;
+    r.mesh.position.set(o.x, o.y, o.z);
+    r.mesh.material.color.copy(tmpColor.set(o.color ?? 0xffffff));
+    r.mesh.material.opacity = o.alpha ?? 0.9;
+    r.mesh.scale.setScalar(r.radius * 0.18);
+    r.mesh.quaternion.copy(camera ? camera.quaternion : new THREE.Quaternion());
+  }
+
+  function emitBall(o) {
+    const b = balls[ballHead];
+    ballHead = (ballHead + 1) % balls.length;
+    b.life = o.life ?? 0.6;
+    b.max = b.life;
+    b.radius = o.radius ?? 260;
+    b.mesh.visible = true;
+    b.mesh.position.set(o.x, o.y, o.z);
+    b.mesh.material.color.copy(tmpColor.set(o.color ?? 0xffffff));
+    b.mesh.material.opacity = o.alpha ?? 0.7;
+    b.mesh.scale.setScalar(o.start ?? 40);
+    b.mesh.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+  }
+
+  function emitBubbles(x, y, z, n, color, spread = 40) {
+    const cnt = Math.max(1, Math.round(n * (quality === 'low' ? 0.55 : 1)));
+    for (let i = 0; i < cnt; i++) {
+      spawn({
+        x: x + rand(-spread, spread),
+        y: y + rand(-spread, spread),
+        z: z + rand(-spread, spread),
+        vx: rand(-30, 30), vy: rand(20, 90), vz: rand(-40, 40),
+        life: rand(0.5, 1.4),
+        s0: rand(8, 18), s1: rand(18, 54),
+        color: color ?? COL.cyan,
+        drag: 0.7, grav: 55, alpha: 0.5,
+      });
+    }
+  }
+
+  function emitSpray(x, y, z, o = {}) {
+    const boost = o.power ?? 1;
+    const speed = 430 + (o.speed ?? 0) * 0.42 + (o.burst ? 420 : 0);
+    const n = Math.round((quality === 'low' ? 5 : 10) * boost);
+    for (let i = 0; i < n; i++) {
+      const c = Math.random() < 0.2
+        ? (o.overdrive ? COL.gold : COL.acidBright)
+        : (Math.random() < 0.5 ? COL.filth : COL.filthDark);
+      spawn({
+        x: x + rand(-12, 12),
+        y: y + rand(-14, 14),
+        z: z + rand(-8, 8),
+        vx: rand(-110, 110) + (o.vx || 0),
+        vy: rand(-90, 120) + (o.vy || 0),
+        vz: -speed * rand(0.55, 1.3),
+        life: rand(0.28, 0.7),
+        s0: rand(7, 18) * (1 + boost * 0.12),
+        s1: rand(18, 52) * (1 + boost * 0.12),
+        color: c,
+        drag: 1.05,
+        grav: -240,
+        alpha: 0.72,
+      });
+    }
+    // 污物块：有重量感
+    const cn = Math.round((quality === 'low' ? 1 : 3) * boost);
+    for (let i = 0; i < cn; i++) {
+      spawnChunk({
+        x: x + rand(-18, 18),
+        y: y + rand(-18, 18),
+        z: z + rand(-10, 10),
+        vx: rand(-140, 140),
+        vy: rand(-120, 160),
+        vz: -speed * rand(0.5, 1.0),
+        life: rand(0.45, 1.1),
+        size: rand(9, 26) * (1 + (o.bulk || 0) * 0.6),
+        color: Math.random() < 0.3 ? COL.acid : COL.filth,
+      });
+    }
+    if (Math.random() < 0.45) emitBubbles(x, y, z, 2, COL.acidBright, 26);
+  }
+
+  /* --------------------------------- emit --------------------------------- */
+  function emit(kind, o = {}) {
+    if (!kind) return;
+    const x = o.x ?? 0, y = o.y ?? 0, z = o.z ?? 0;
+    switch (kind) {
+      case 'spray':
+        emitSpray(x, y, z, o);
+        break;
+
+      case 'sprayStart': {
+        const n = quality === 'low' ? 90 : 170;
+        const speed = 520 + (o.speed ?? 0) * 0.5;
+        for (let i = 0; i < n; i++) {
+          const a = rand(0, 6.283), r = rand(0, 1);
+          const c = Math.random() < 0.22 ? (o.overdrive ? COL.gold : COL.acidBright)
+            : (Math.random() < 0.5 ? COL.filth : COL.filthDark);
+          spawn({
+            x: x + rand(-20, 20), y: y + rand(-20, 20), z: z + rand(-14, 14),
+            vx: Math.cos(a) * r * 520,
+            vy: Math.sin(a) * r * 480,
+            vz: -speed * rand(0.35, 1.45),
+            life: rand(0.35, 0.9),
+            s0: rand(8, 22), s1: rand(22, 68),
+            color: c, drag: 1.25, grav: -180, alpha: 0.72,
+          });
+        }
+        // 污物块爆发
+        const cn = quality === 'low' ? 26 : 64;
+        for (let i = 0; i < cn; i++) {
+          const a = rand(0, 6.283), r = rand(0.15, 1);
+          spawnChunk({
+            x: x + rand(-26, 26), y: y + rand(-26, 26), z: z + rand(-18, 18),
+            vx: Math.cos(a) * r * 620,
+            vy: Math.sin(a) * r * 560,
+            vz: -speed * rand(0.3, 1.2),
+            life: rand(0.6, 1.5),
+            size: rand(10, 34),
+            color: Math.random() < 0.25 ? COL.acid : COL.filth,
+          });
+        }
+        emitBubbles(x, y, z, quality === 'low' ? 18 : 44, COL.acidBright, 60);
+        // 膨胀冲击波环（两个，不同速度）
+        emitRing({ x, y, z, radius: 460, life: 0.55, color: o.color ?? 0xd8ff8a, alpha: 1 });
+        emitRing({ x, y, z, radius: 280, life: 0.85, color: 0xffffff, alpha: 0.7 });
+        emitBall({ x, y, z, radius: 420, life: 0.5, color: o.overdrive ? 0xffd76a : 0xb7ff6a, alpha: 0.55 });
+        break;
+      }
+
+      case 'sprayEnd': {
+        emitBubbles(x, y, z, quality === 'low' ? 8 : 20, COL.acid, 44);
+        for (let i = 0; i < (quality === 'low' ? 6 : 14); i++) {
+          spawn({
+            x: x + rand(-16, 16), y: y + rand(-16, 16), z: z + rand(-10, 10),
+            vx: rand(-70, 70), vy: rand(-60, 90), vz: -180 * rand(0.3, 1),
+            life: rand(0.3, 0.7), s0: rand(10, 22), s1: rand(24, 52),
+            color: COL.filthDark, drag: 1.4, grav: -220,
+          });
+        }
+        break;
+      }
+
+      case 'burst': {
+        const n = Math.round((o.n ?? 60) * (quality === 'low' ? 0.5 : 1));
+        const power = o.power ?? 420;
+        for (let i = 0; i < n; i++) {
+          const a = rand(0, 6.283), e = rand(-0.6, 1);
+          spawn({
+            x, y, z,
+            vx: Math.cos(a) * power * rand(0.2, 1),
+            vy: Math.sin(a) * power * rand(0.2, 1) + e * power * 0.4,
+            vz: rand(-power, power) * 0.7,
+            life: rand(0.3, 0.9),
+            s0: rand(8, 22), s1: rand(20, 60),
+            color: o.color ?? COL.acid, drag: 1.6, grav: -140,
+          });
+        }
+        break;
+      }
+
+      case 'eat': {
+        const c = toRGB(o.color ?? COL.gold);
+        const n = quality === 'low' ? 10 : 22;
+        for (let i = 0; i < n; i++) {
+          spawn({
+            x: x + rand(-14, 14), y: y + rand(-14, 14), z: z + rand(-10, 10),
+            vx: rand(-160, 160), vy: rand(-140, 200), vz: rand(-120, 120),
+            life: rand(0.25, 0.6), s0: rand(8, 18), s1: rand(16, 44),
+            color: Math.random() < 0.4 ? COL.white : c, drag: 2.2, grav: -60, alpha: 0.75,
+          });
+        }
+        if (o.tier >= 2) emitRing({ x, y, z, radius: 90 + (o.tier || 0) * 40, life: 0.38, color: o.color ?? 0xffd76a, alpha: 0.6 });
+        break;
+      }
+
+      case 'hit': {
+        for (let i = 0; i < (quality === 'low' ? 18 : 38); i++) {
+          const a = rand(0, 6.283);
+          spawn({
+            x, y, z,
+            vx: Math.cos(a) * rand(60, 460), vy: Math.sin(a) * rand(60, 420), vz: rand(-260, 260),
+            life: rand(0.25, 0.7), s0: rand(10, 24), s1: rand(24, 70),
+            color: Math.random() < 0.5 ? COL.red : COL.gold, drag: 2.0, grav: -120, alpha: 1,
+          });
+        }
+        emitRing({ x, y, z, radius: 190, life: 0.4, color: 0xff5a4d, alpha: 0.8 });
+        break;
+      }
+
+      case 'death': {
+        for (let i = 0; i < (quality === 'low' ? 60 : 140); i++) {
+          const a = rand(0, 6.283), e = rand(-1, 1);
+          spawn({
+            x, y, z,
+            vx: Math.cos(a) * rand(100, 700), vy: Math.sin(a) * rand(100, 600) + e * 180,
+            vz: rand(-500, 500), life: rand(0.5, 1.5),
+            s0: rand(14, 34), s1: rand(40, 120),
+            color: pick([COL.red, COL.filth, COL.filthDark]), drag: 1.2, grav: -260, alpha: 1,
+          });
+        }
+        emitRing({ x, y, z, radius: 620, life: 0.8, color: 0xff3020, alpha: 0.9 });
+        break;
+      }
+
+      case 'bossHit': {
+        for (let i = 0; i < (quality === 'low' ? 20 : 46); i++) {
+          const a = rand(0, 6.283);
+          spawn({
+            x: x + rand(-40, 40), y: y + rand(-40, 40), z: z + rand(-20, 20),
+            vx: Math.cos(a) * rand(80, 520), vy: Math.sin(a) * rand(80, 480), vz: rand(-300, 300),
+            life: rand(0.25, 0.8), s0: rand(10, 28), s1: rand(30, 90),
+            color: pick([COL.white, COL.gold, COL.acidBright]), drag: 1.6, grav: -40, alpha: 1,
+          });
+        }
+        emitRing({ x, y, z, radius: 300, life: 0.45, color: 0xffe08a, alpha: 0.9 });
+        emitBubbles(x, y, z, 10, COL.gold, 80);
+        break;
+      }
+
+      case 'shock':
+        emitRing({ x, y, z, radius: o.radius ?? 260, life: o.life ?? 0.5, color: o.color ?? 0x6ff3ff, alpha: 0.85 });
+        break;
+
+      case 'bubbles':
+        emitBubbles(x, y, z, o.n ?? 18, o.color ?? COL.cyan, o.spread ?? 60);
+        break;
+
+      case 'suck': {
+        // Boss 吸气：粒子从四周被吸进嘴（three：+z 方向朝嘴）
+        const n = quality === 'low' ? 3 : 7;
+        for (let i = 0; i < n; i++) {
+          const a = rand(0, 6.283), r = rand(180, 420);
+          spawn({
+            x: x + Math.cos(a) * r,
+            y: y + Math.sin(a) * r * 0.8,
+            z: z - rand(160, 520),
+            vx: -Math.cos(a) * rand(120, 260),
+            vy: -Math.sin(a) * rand(120, 220) * 0.8,
+            vz: rand(220, 560),
+            life: rand(0.4, 0.8), s0: rand(10, 20), s1: rand(4, 10),
+            color: pick([COL.cyan, COL.acidBright, COL.white]), drag: 0.2, grav: 0, alpha: 0.8,
+          });
+        }
+        break;
+      }
+
+      case 'bossDown': {
+        for (let i = 0; i < (quality === 'low' ? 80 : 200); i++) {
+          const a = rand(0, 6.283), e = rand(-0.4, 1);
+          spawn({
+            x: x + rand(-120, 120), y: y + rand(-120, 120), z: z + rand(-80, 80),
+            vx: Math.cos(a) * rand(80, 720), vy: Math.sin(a) * rand(80, 640) + e * 200,
+            vz: rand(-600, 600), life: rand(0.6, 1.8),
+            s0: rand(12, 34), s1: rand(40, 140),
+            color: pick([COL.gold, COL.white, COL.cyan, COL.acidBright]), drag: 1.0, grav: -80, alpha: 1,
+          });
+        }
+        emitRing({ x, y, z, radius: 900, life: 1.2, color: 0xffd76a, alpha: 1 });
+        emitRing({ x, y, z, radius: 600, life: 0.9, color: 0xffffff, alpha: 0.8 });
+        emitBall({ x, y, z, radius: 900, life: 1.0, color: 0xffd76a, alpha: 0.6 });
+        emitBubbles(x, y, z, quality === 'low' ? 40 : 90, COL.gold, 160);
+        break;
+      }
+
+      default:
+        break;
+    }
+  }
+
+  /* -------------------------------- 每帧更新 -------------------------------- */
+  let time = 0;
+  function update(dt) {
+    time += dt;
+    if (dt > 0.1) dt = 0.1;
+    let anyAlive = false;
+    for (let i = 0; i < MAXP; i++) {
+      if (life[i] <= 0) {
+        if (aAlpha[i] !== 0) { aAlpha[i] = 0; aSize[i] = 0; }
+        continue;
+      }
+      life[i] -= dt;
+      if (life[i] <= 0) {
+        aAlpha[i] = 0; aSize[i] = 0;
+        continue;
+      }
+      anyAlive = true;
+      const i3 = i * 3;
+      const f = Math.exp(-drag[i] * dt);
+      vel[i3] *= f;
+      vel[i3 + 1] = vel[i3 + 1] * f + grav[i] * dt;
+      vel[i3 + 2] *= f;
+      pos[i3] += vel[i3] * dt;
+      pos[i3 + 1] += vel[i3 + 1] * dt;
+      pos[i3 + 2] += vel[i3 + 2] * dt;
+      // 太靠近镜头就淡出，否则会变成糊满屏的大色块
+      let nearFade = 1;
+      if (camera) {
+        const dx = pos[i3] - camera.position.x;
+        const dy = pos[i3 + 1] - camera.position.y;
+        const dz = pos[i3 + 2] - camera.position.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        const R2 = 340 * 340;
+        if (d2 < R2) nearFade = d2 / R2;
+      }
+      const t = 1 - life[i] / maxLife[i];
+      const fadeIn = t < 0.12 ? t / 0.12 : 1;
+      aAlpha[i] = alpha0[i] * fadeIn * (1 - t) * (1 - t * 0.3) * nearFade;
+      aSize[i] = lerp(sz0[i], sz1[i], t);
+    }
+    if (anyAlive || geo.attributes.position.needsUpdate !== false) {
+      geo.attributes.position.needsUpdate = true;
+      geo.attributes.aColor.needsUpdate = true;
+      geo.attributes.aSize.needsUpdate = true;
+      geo.attributes.aAlpha.needsUpdate = true;
+    }
+
+    // 污物块
+    let chunkAlive = false;
+    for (let i = 0; i < MAXC; i++) {
+      if (cLife[i] <= 0) {
+        if (i < MAXC) {
+          dummy.position.set(0, -100000, 0);
+          dummy.scale.setScalar(0.0001);
+          dummy.rotation.set(0, 0, 0);
+          dummy.updateMatrix();
+          chunkMesh.setMatrixAt(i, dummy.matrix);
+        }
+        continue;
+      }
+      cLife[i] -= dt;
+      if (cLife[i] <= 0) {
+        dummy.position.set(0, -100000, 0);
+        dummy.scale.setScalar(0.0001);
+        dummy.updateMatrix();
+        chunkMesh.setMatrixAt(i, dummy.matrix);
+        continue;
+      }
+      chunkAlive = true;
+      const i3 = i * 3;
+      cVel[i3 + 1] -= 900 * dt;
+      cVel[i3] *= Math.exp(-0.8 * dt);
+      cVel[i3 + 2] *= Math.exp(-0.8 * dt);
+      cPos[i3] += cVel[i3] * dt;
+      cPos[i3 + 1] += cVel[i3 + 1] * dt;
+      cPos[i3 + 2] += cVel[i3 + 2] * dt;
+      let sc = cSize[i] * Math.min(1, (cLife[i] / cMax[i]) * 1.6);
+      if (camera) {
+        const dx = cPos[i3] - camera.position.x, dy = cPos[i3 + 1] - camera.position.y, dz = cPos[i3 + 2] - camera.position.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < 220 * 220) sc *= Math.max(0, d2 / (220 * 220));
+      }
+      dummy.position.set(cPos[i3], cPos[i3 + 1], cPos[i3 + 2]);
+      dummy.rotation.set(
+        cRot[i3] + cRotV[i3] * (cMax[i] - cLife[i]),
+        cRot[i3 + 1] + cRotV[i3 + 1] * (cMax[i] - cLife[i]),
+        cRot[i3 + 2] + cRotV[i3 + 2] * (cMax[i] - cLife[i]),
+      );
+      dummy.scale.setScalar(Math.max(0.001, sc));
+      dummy.updateMatrix();
+      chunkMesh.setMatrixAt(i, dummy.matrix);
+    }
+    if (chunkAlive) chunkMesh.instanceMatrix.needsUpdate = true;
+    if (colorDirty && chunkMesh.instanceColor) {
+      chunkMesh.instanceColor.needsUpdate = true;
+      colorDirty = false;
+    }
+
+    // 冲击波环
+    for (let i = 0; i < RINGS; i++) {
+      const r = rings[i];
+      if (r.life <= 0) { if (r.mesh.visible) r.mesh.visible = false; continue; }
+      r.life -= dt;
+      if (r.life <= 0) { r.mesh.visible = false; continue; }
+      const t = 1 - r.life / r.max;
+      const e = 1 - Math.pow(1 - t, 2.4);
+      r.mesh.scale.setScalar(r.radius * (0.12 + e * 1.05) * r.thin);
+      r.mesh.material.opacity = (1 - t) * (1 - t) * 0.95;
+      if (camera) r.mesh.quaternion.copy(camera.quaternion);
+    }
+
+    // 冲击球
+    for (let i = 0; i < balls.length; i++) {
+      const b = balls[i];
+      if (b.life <= 0) { if (b.mesh.visible) b.mesh.visible = false; continue; }
+      b.life -= dt;
+      if (b.life <= 0) { b.mesh.visible = false; continue; }
+      const t = 1 - b.life / b.max;
+      b.mesh.scale.setScalar(b.radius * (0.05 + (1 - Math.pow(1 - t, 2)) * 0.9));
+      b.mesh.material.opacity = (1 - t) * 0.7;
+      b.mesh.rotation.y += dt * 1.4;
+      b.mesh.rotation.x += dt * 0.9;
+    }
+  }
+
+  function reset() {
+    for (let i = 0; i < MAXP; i++) { life[i] = 0; aAlpha[i] = 0; aSize[i] = 0; }
+    for (let i = 0; i < MAXC; i++) { cLife[i] = 0; }
+    for (const r of rings) { r.life = 0; r.mesh.visible = false; }
+    for (const b of balls) { b.life = 0; b.mesh.visible = false; }
+    geo.attributes.position.needsUpdate = true;
+    geo.attributes.aAlpha.needsUpdate = true;
+    geo.attributes.aSize.needsUpdate = true;
+  }
+
+  function setQuality(q) {
+    const nq = q === 'low' ? 'low' : 'high';
+    if (nq === quality) return;
+    quality = nq;
+    poolSize = POOL[quality];
+    chunkCap = CHUNKS[quality];
+    if (poolSize < head) head = 0;
+    if (chunkCap < cHead) cHead = 0;
+    reset();
+  }
+
+  return {
+    emit,
+    update,
+    reset,
+    setQuality,
+    get quality() { return quality; },
+    get particleCount() { return poolSize; },
+    get chunkCount() { return chunkCap; },
+    /** 调试：当前存活粒子数 */
+    alive() {
+      let n = 0;
+      for (let i = 0; i < poolSize; i++) if (life[i] > 0) n++;
+      return n;
+    },
+  };
+}

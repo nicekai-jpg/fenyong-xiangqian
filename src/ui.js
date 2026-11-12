@@ -128,7 +128,7 @@ export function createUI(root, handlers = {}) {
             <span class="boot-step">正在加载 8K 有机材质……其实没有</span>
             <span class="boot-pct mono">0%</span>
           </div>
-          <div class="boot-tip mono" aria-hidden="true">「吃得越多，喷得越猛，也越沉。」</div>
+          <div class="boot-tip mono" aria-hidden="true">「吃得越多，喷得越炸，也越沉。」</div>
         </div>
         <div class="boot-bot">
           <span>© 2026 下水道文娱 · 本作纯属玩梗，请勿在现实水坝里喷射</span>
@@ -171,13 +171,13 @@ export function createUI(root, handlers = {}) {
         <div class="title-shade"></div>
         <div class="title-top">
           <div class="brand-line"><i class="brand-dot"></i> DSD <span class="dim">/ 下水道文娱</span></div>
-          <div class="title-meta mono">VER 1.0.0 · SEASON 01 · 60FPS</div>
+          <div class="title-meta mono">VER 2.0.0 · 3D CHASE CAM</div>
         </div>
         <div class="title-hero">
           <div class="title-kicker"><i></i> 国产3A · 喷屎游泳竞速 <i></i></div>
           <h1 class="game-title">粪涌向前</h1>
           <div class="title-en">DEEP<span class="thin">SEA</span>DELUGE</div>
-          <div class="title-tagline">吃得越多，喷得越猛，也越沉。</div>
+          <div class="title-tagline">吃得越多，喷得越炸，也越沉。</div>
         </div>
         <div class="title-menu"></div>
         <div class="title-side">
@@ -186,7 +186,7 @@ export function createUI(root, handlers = {}) {
           <div class="side-levels">臭水大坝 · 生鲜市场 · 马桶神殿</div>
           <div class="side-divider"></div>
           <div class="side-quote">“万物终将归于马桶。”</div>
-          <div class="side-credit mono">CANVAS 2D + WEBAUDIO · 0 依赖</div>
+          <div class="side-credit mono">WEBGL 3D + WEBAUDIO · 0 依赖</div>
         </div>
         <div class="title-watermark mono" aria-hidden="true">DELUGE</div>
         <div class="help-card">
@@ -195,7 +195,7 @@ export function createUI(root, handlers = {}) {
             <button class="clickable help-close" type="button" aria-label="关闭">×</button>
           </div>
           <div class="help-rows">
-            <div class="help-row"><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span>左右游动</span></div>
+            <div class="help-row"><span class="keys"><kbd>←</kbd><kbd>→</kbd></span><span>左右走位</span></div>
             <div class="help-row"><span class="keys"><kbd>↑</kbd><kbd>↓</kbd></span><span>上浮 / 下潜</span></div>
             <div class="help-row"><span class="keys"><kbd class="wide">空格</kbd></span><span>按住喷射 —— 消耗粪能，体型越大冲得越猛</span></div>
             <div class="help-row"><span class="keys"><kbd>P</kbd><kbd>Esc</kbd></span><span>暂停</span></div>
@@ -840,16 +840,19 @@ export function createUI(root, handlers = {}) {
     }
   }
 
-  /** 世界坐标 → 覆盖层百分比（摄像机由渲染层维护，UI 只读） */
-  function worldToPct(game, x, y) {
-    const cam = game?.camera ?? { x: 0, y: 0 };
-    return [((x - cam.x) / 1600) * 100, ((y - cam.y) / 900) * 100];
+  /** 世界坐标 → 覆盖层百分比：3D 版优先用渲染层的 project()，没有就退化到屏幕中心 */
+  function worldToPct(game, x, y, z) {
+    if (typeof game?.project === 'function') {
+      const p = game.project(x, y, z ?? 0);
+      if (p && p.visible !== false) return [p.x / 16, p.y / 9];
+    }
+    return [50, 46];
   }
 
   function pushEat(ev) {
     const h = hud;
     if (!h || !h.floaters) return;
-    const [xp, yp] = worldToPct(h.game, ev.x ?? 0, ev.y ?? 0);
+    const [xp, yp] = worldToPct(h.game, ev.x ?? 0, ev.y ?? 0, ev.z ?? 0);
     if (xp < -4 || xp > 104 || yp < -4 || yp > 104) return;
     while (h.floaters.childElementCount >= MAX_FLOATERS) h.floaters.firstElementChild?.remove();
     const mult = ev.mult > 1.02 ? ` <em>×${ev.mult.toFixed(1)}</em>` : '';

@@ -2,11 +2,11 @@
 // main.js —— 引导、主循环、场景状态机、模块间集成（Lead 维护）
 // 依赖契约见 docs/ARCH.md。所有跨模块通信只走 game / game.events / handlers。
 // ============================================================================
-import { VIEW, WATER, PHYS, CAM, PALETTE, SCORE } from './config.js';
+import { VIEW, WATER, PHYS, CAM, TUNNEL, PALETTE, SCORE } from './config.js';
 import { clamp, formatTime } from './util.js';
 import { createInput } from './input.js';
-import { createRenderer } from './render.js';
-import { createVFX } from './vfx.js';
+import { createRenderer } from './render3d.js';
+
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createWorld, updateSim } from './sim.js';
@@ -16,6 +16,8 @@ import { LEVELS, getLevel } from './levels.js';
 const canvas = document.getElementById('game');
 const uiRoot = document.getElementById('ui');
 const params = new URLSearchParams(location.search);
+
+const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
 const SCENES = ['boot', 'title', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'gameover', 'victory'];
 
@@ -29,8 +31,8 @@ const game = {
   time: 0,
   score: 0,
   progress: 0,
-  camTarget: { x: 0, y: 0 },
-  camera: { x: 0, y: 0, shake: 0, zoom: 1 },
+  camTarget: { x: 0, y: 0, z: 0 },
+  camera: { x: 0, y: 0, z: 0, shake: 0, zoom: 1 },
   events: [],
   stats: {},
   flags: { bossIntro: false, bossDown: false },
@@ -44,7 +46,6 @@ const game = {
 /* ------------------------------ 模块实例 ------------------------------ */
 const audio = createAudio();
 const renderer = createRenderer(canvas);
-const vfx = createVFX();
 const input = createInput(window, canvas);
 
 const handlers = {
@@ -131,12 +132,12 @@ function startLevel(index) {
   game.flags = { bossIntro: false, bossDown: false };
   game.result = null;
   game.dead = false;
-  game.camera = { x: 0, y: 0, shake: 0, zoom: 1 };
+  game.camera = { x: 0, y: 0, z: 0, shake: 0, zoom: 1 };
   game.camTarget = {
-    x: Math.max(0, game.player.x - VIEW.W * CAM.LOOK_AHEAD),
-    y: game.player.y - VIEW.H * 0.52,
+    x: Math.max(0, game.player.x - CAM_BACK),
+    y: game.player.y - CAM_UP,
+    z: (game.player.z ?? 0) * CAM_LAT,
   };
-  vfx.reset?.();
   renderer.reset?.(game);
   ui.setHUDVisible?.(false);
   setScene('intro');
@@ -370,24 +371,31 @@ function applyScreenParam() {
       if (boss) {
         game.player.x = boss.def.triggerX + 60;
         game.player.y = boss.mouth.y - 120;
+        if (Number.isFinite(boss.mouth.z)) game.player.z = boss.mouth.z;
         game.camTarget.x = boss.def.triggerX - 200;
       }
     }
     const pre = Number(params.get('sim') || 0);
     if (pre > 0) {
       // 用纯数据输入预跑，模拟玩家一路吃一路喷；sim 只认 axisX/axisY/spray
-      const botInput = { axisX: 1, axisY: 0, spray: true };
+      const botInput = { axisX: 0, axisY: 0, spray: true };
       for (let i = 0; i < pre; i++) {
-        // 简单跟随食物高度，让截图里的连吃/得分有数据
+        // 3D 笨蛋 bot：横纵都追最近的食物，让截图里的连吃/得分有数据
         const p = game.player;
         let best = null, bd = Infinity;
         for (const f of game.world.foods) {
           const dx = f.x - p.x;
-          if (dx < 0 || dx > 700) continue;
-          const d = dx + Math.abs(f.y - p.y) * 1.4;
+          if (dx < 10 || dx > 900) continue;
+          const d = dx + Math.abs(f.y - p.y) * 1.4 + Math.abs((f.z ?? 0) - (p.z ?? 0)) * 1.2;
           if (d < bd) { bd = d; best = f; }
         }
-        botInput.axisY = best ? clamp((best.y - p.y) / 90, -1, 1) : 0;
+        if (best) {
+          botInput.axisX = clamp((best.z - p.z) / 120, -1, 1);
+          botInput.axisY = clamp((best.y - p.y) / 120, -1, 1);
+        } else {
+          botInput.axisX = clamp((0 - p.z) / 200, -1, 1);
+          botInput.axisY = 0;
+        }
         updateSim(game, botInput, FIXED_DT);
         flushEvents();
       }
@@ -461,7 +469,7 @@ function writeStatus(dt) {
 window.__dsh = {
   game, LEVELS, getLevel,
   setScene, startLevel, goNextLevel, toggleMute,
-  input, audio, renderer, ui, vfx,
+  input, audio, renderer, ui, get vfx() { return renderer.vfx; },
   handlers,
   simStep(n = 1, dt = FIXED_DT) {
     for (let i = 0; i < n; i++) { updateSim(game, input, dt); flushEvents(); }

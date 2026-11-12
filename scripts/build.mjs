@@ -14,7 +14,7 @@ const SRC = join(ROOT, 'src');
 const DIST = join(ROOT, 'dist');
 const BUILD_DIR = join(DIST, 'share');
 
-const MODULES = ['util', 'config', 'levels', 'vfx', 'audio', 'input', 'sim', 'render', 'ui', 'main'];
+const MODULES = ['util', 'config', 'levels', 'vfx3d', 'render3d', 'audio', 'input', 'sim', 'ui', 'main'];
 
 function transformModule(name) {
   const raw = readFileSync(join(SRC, `${name}.js`), 'utf8');
@@ -84,6 +84,10 @@ html = html.replace(/<link rel="preconnect"[^>]*>\s*/g, '');
 html = html.replace(/<link[^>]*href="\.\/styles\.css"[^>]*>\s*/g, `<!-- 全局样式（构建时内联） -->\n<style>\n${readFileSync(join(ROOT, 'styles.css'), 'utf8')}\n</style>\n`);
 html = html.replace(/<link[^>]*href="\.\/src\/ui\.css"[^>]*>\s*/g, `<!-- UI 皮肤（构建时内联） -->\n<style>\n${readFileSync(join(SRC, 'ui.css'), 'utf8')}\n</style>\n`);
 html = html.replace(
+  /<script src="\.\/vendor\/three\.min\.js"><\/script>/,
+  `<script>\n${readFileSync(join(ROOT, 'vendor', 'three.min.js'), 'utf8')}\n</script>`,
+);
+html = html.replace(
   /<script type="module" src="\.\/src\/main\.js"><\/script>/,
   `<script>\n${buildGameJs()}\n</script>`,
 );
@@ -102,9 +106,10 @@ const playerGuide = `《粪涌向前》DEEP SEA DELUGE —— 玩家说明
 怎么玩：
   双击 FenYongXiangQian.html，用 Chrome / Edge / Safari 打开即可（不需要装任何东西、不需要联网）。
 
-操作：
-  方向键 / WASD ....... 游动
-  按住空格 ............ 喷射（吃掉食物回“粪能”，粪能越多喷得越猛）
+操作（3D 第三人称追尾视角）：
+  自动前进 ............. 不用按方向键，角色自己往前游
+  方向键 / WASD ....... 左右走位 + 上浮下潜
+  按住空格 ............ 喷射加速（吃掉食物回“粪能”，喷得越猛画面越炸）
   P / Esc ............. 暂停
   M ................... 静音
   F ................... 全屏

@@ -25,7 +25,7 @@ export async function openPage(url, { width = 1600, height = 900, timeout = 2000
   const port = nextPort++;
   const profile = `/tmp/cdp-profile-${port}-${Date.now()}`;
   const proc = spawn(CHROME, [
-    '--headless=new', '--disable-gpu', '--hide-scrollbars', '--mute-audio',
+    '--headless=new', '--hide-scrollbars', '--mute-audio', '--enable-gpu', '--use-angle=metal',
     '--no-first-run', '--no-default-browser-check', '--enable-unsafe-swiftshader',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows',

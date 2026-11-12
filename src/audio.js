@@ -17,6 +17,16 @@
 //     Boss 招式、冲水、死亡、胜利各有一发式合成。
 //   · 工程：unlock() 前全部安全 no-op；静音走 masterGain 线性归零；限制并发音效；
 //     噪声共享 buffer；document.hidden 挂起、恢复；任何音频异常都不外抛。
+//
+// 3D 版增强（本文件，事件表不变）：
+//   · 共用混响：主混响回授串低通（隧道尾音闷），另建一条 0.46s「短冲击混响」，
+//     受击/爆炸/Boss 走 impactBus（干声 + 比例湿声），普通音效不加混响。
+//   · 喷射：sprayStart = 150→32Hz 下潜 + 噪声爆破 + 高频撕裂 + click（体重大更猛）；
+//     spray = 常驻喷流床随 bulk/overdrive/连击(comboDrive) 变厚变嘶，外加低频推力
+//     脉冲与气流嘶声；sprayEnd = 断流啪 + 余气嘶嘶 + 两下噗嗤 + 低频尾巴。
+//   · 厚重感：hurt/bossHit/toiletJet/bossPhase/bossIntro/bossDown 都加低频下潜
+//     （带轻 tanh 失真）与短混响，但峰值受总线压缩与 MASTER_VOL 约束，不刺耳。
+//   · 连击驱动 comboDrive：从 eat/combo 事件跟踪（1.8s 无进账则回落），受伤清零。
 // ============================================================================
 
 /* ------------------------------ 常量 ------------------------------ */
@@ -30,6 +40,23 @@ const TICK_MS = 25;           // 调度器唤醒间隔（毫秒）
 /* ------------------------------ 小工具 ------------------------------ */
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+
+// 失真曲线缓存：喷射/爆炸共用，避免每次事件都重新算 Float32Array
+const DIST_CURVES = new Map();
+function distCurve(amount) {
+  const key = Math.round(clamp(amount, 0.5, 8) * 100) / 100;
+  const hit = DIST_CURVES.get(key);
+  if (hit) return hit;
+  const n = 512;
+  const c = new Float32Array(n);
+  const norm = Math.tanh(key);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    c[i] = Math.tanh(x * key) / norm;
+  }
+  DIST_CURVES.set(key, c);
+  return c;
+}
 
 /* ============================================================================
  * 一、曲子数据（模块级只读）
@@ -247,6 +274,17 @@ export function createAudio() {
   let noiseBuf = null;      // 共享白噪声 buffer
   let spray = null;         // 常驻喷射噪声床
   let lastBulk = 0.3;
+
+  // 3D 隧道/爆炸用的共用混响与「重音」总线（廉价：一条 Convolver 大家一起用）
+  let reverbDamp = null;    // 主混响回授低通（隧道里高频闷掉）
+  let impactRev = null;     // 短冲击混响（0.46s，受击/爆炸专用）
+  let impactSend = null;    // 冲击混响发送
+  let impactBus = null;     // 重音总线：干声进 sfxBus，同时按比例送短混响
+
+  // 连击驱动（喷射随 combo/overdrive 变强）：从 eat/combo 事件里跟踪
+  let lastCombo = 0;
+  let lastComboAt = -1e9;
+  let comboDrive = 0;       // 平滑后的 0..1 连击强度
 
   let activeTrack = null;   // { spec, node, step, nextTime, stepDur, inten, dead }
   let currentTrackId = null;
@@ -594,14 +632,7 @@ export function createAudio() {
 
   /* ------------------------------ 喷射噪声床 ------------------------------ */
   function makeDistCurve(amount) {
-    const n = 512;
-    const c = new Float32Array(n);
-    const norm = Math.tanh(amount);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1)) * 2 - 1;
-      c[i] = Math.tanh(x * amount) / norm;
-    }
-    return c;
+    return distCurve(amount);
   }
 
   function ensureSprayBed() {
@@ -646,18 +677,29 @@ export function createAudio() {
     src.start(now);
     rumble.start(now);
     lfo.start(now);
-    spray = { src, bp, lp, shaper, g, rumble, rumbleGain, lfo, lastT: 0 };
+    spray = { src, bp, lp, shaper, g, rumble, rumbleGain, lfo, lfoGain, lastT: 0 };
     return spray;
   }
 
-  function setSprayLevel(v, tc) {
+  /**
+   * 喷射床电平平滑。
+   * v     0..1 基础强度（体型/overdrive 决定）
+   * tc    时间常数
+   * drive 0..1 连击驱动：越高越嘶、越厚、低频轰鸣越低沉（「越连越炸」）
+   */
+  function setSprayLevel(v, tc, drive) {
     if (!spray) return;
     const now = ctx.currentTime;
-    const target = Math.max(0.0001, clamp(v, 0, 1));
-    spray.g.gain.setTargetAtTime(target, now, Math.max(0.02, tc || 0.06));
-    spray.rumbleGain.gain.setTargetAtTime(target * 0.55, now, Math.max(0.02, tc || 0.06));
-    spray.bp.frequency.setTargetAtTime(320 + 620 * clamp(v, 0, 1), now, 0.08);
-    spray.lp.frequency.setTargetAtTime(1100 + 2800 * clamp(v, 0, 1), now, 0.08);
+    const vv = clamp(v, 0, 1);
+    const dv = clamp(drive == null ? comboDrive : drive, 0, 1);
+    const target = Math.max(0.0001, vv);
+    const k = Math.max(0.02, tc || 0.06);
+    spray.g.gain.setTargetAtTime(target, now, k);
+    spray.rumbleGain.gain.setTargetAtTime(target * (0.5 + 0.3 * dv), now, k);
+    if (spray.rumble) spray.rumble.frequency.setTargetAtTime(46 + 16 * vv + 24 * dv, now, 0.12);
+    spray.bp.frequency.setTargetAtTime(300 + 620 * vv + 360 * dv, now, 0.08);
+    spray.lp.frequency.setTargetAtTime(1100 + 2800 * vv + 1900 * dv, now, 0.08);
+    if (spray.lfoGain) spray.lfoGain.gain.setTargetAtTime(180 + 160 * vv + 90 * dv, now, 0.1);
   }
 
   function stopSprayBed() {
@@ -693,16 +735,40 @@ export function createAudio() {
     comp.connect(ctx.destination);
 
     // 程序化卷积混响（IR 就是一段衰减噪声，零素材）
+    // 主混响 = 隧道空间；回授串一级低通，尾音不刺耳（3D 隧道的高频被水/管壁吃掉）
     try {
       reverb = ctx.createConvolver();
       reverb.buffer = makeImpulse(1.7, 2.8);
       reverbSend = ctx.createGain();
       reverbSend.gain.value = 0.20;
+      reverbDamp = ctx.createBiquadFilter();
+      reverbDamp.type = 'lowpass';
+      reverbDamp.frequency.value = 3000;
+      reverbDamp.Q.value = 0.5;
       reverbSend.connect(reverb);
-      reverb.connect(master);
+      reverb.connect(reverbDamp);
+      reverbDamp.connect(master);
     } catch (e) {
       reverb = null;
       reverbSend = null;
+      reverbDamp = null;
+    }
+
+    // 短冲击混响：受击/爆炸/Boss 用，0.46s 快速衰减、不给低频拖泥带水
+    try {
+      impactRev = ctx.createConvolver();
+      impactRev.buffer = makeImpulse(0.46, 4.2);
+      impactSend = ctx.createGain();
+      impactSend.gain.value = 0.34;
+      const idamp = ctx.createBiquadFilter();
+      idamp.type = 'lowpass';
+      idamp.frequency.value = 5200;
+      impactSend.connect(impactRev);
+      impactRev.connect(idamp);
+      idamp.connect(master);
+    } catch (e) {
+      impactRev = null;
+      impactSend = null;
     }
 
     musicBus = ctx.createGain();
@@ -731,6 +797,18 @@ export function createAudio() {
       sfxSend.gain.value = 0.25;
       sfxBus.connect(sfxSend);
       sfxSend.connect(reverbSend);
+    }
+
+    // 「重音」总线：干声照常进 sfxBus，同时分一路进短冲击混响。
+    // 受击/爆炸/Boss 这类要「厚」的音都走这里，普通音效不增加混响。
+    impactBus = ctx.createGain();
+    impactBus.gain.value = 1;
+    impactBus.connect(sfxBus);
+    if (impactSend) {
+      const iw = ctx.createGain();
+      iw.gain.value = 0.42; // 湿声比例（克制：能听出空间但不会糊）
+      impactBus.connect(iw);
+      iw.connect(impactSend);
     }
 
     noiseBuf = (() => {
@@ -763,6 +841,62 @@ export function createAudio() {
       musicFilter.frequency.setTargetAtTime(cutoff, now, 0.09);
       musicOut.gain.setTargetAtTime(gain, now, 0.12);
     } catch (e) { /* ignore */ }
+  }
+
+  /* ------------------------------ 爆炸/厚重音底色 ------------------------------ */
+  /** 需要「厚」的音走这条总线：干声 + 短混响湿声 */
+  function heavyDest() {
+    return impactBus || sfxBus;
+  }
+
+  /**
+   * 低频冲击（爆炸/受击/喷射起爆的「脚感」）。
+   * sine 指数下潜 + 可选轻失真副本（tanh），失真副本让它在小音量下也有颗粒感。
+   */
+  function subBoom(t, dest, f0, f1, dur, peak, drive) {
+    const d = Math.max(0.06, dur);
+    const p = Math.max(0.0005, peak);
+    tone(t, dest, clamp(f0, 20, 400), d, {
+      type: 'sine', peak: p, attack: 0.003, release: d * 0.86, glideTo: clamp(f1, 18, 400),
+    });
+    if (!drive) return;
+    try {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(clamp(f0 * 1.5, 20, 600), t);
+      osc.frequency.exponentialRampToValueAtTime(clamp(f1 * 1.5, 18, 600), t + d * 0.9);
+      const sh = ctx.createWaveShaper();
+      sh.curve = makeDistCurve(drive);
+      sh.oversample = '2x';
+      const g = envGain(p * 0.4, t, d, 0.003, d * 0.8);
+      osc.connect(sh);
+      sh.connect(g);
+      g.connect(dest);
+      osc.start(t);
+      osc.stop(t + d + 0.03);
+      cleanup([sh, g, osc], osc);
+    } catch (e) { /* ignore */ }
+  }
+
+  /** 一发式「撞击」：低频下潜 + 短噪声爆破 + 可选瞬态 click，全部走重音总线 */
+  function impactHit(t, o) {
+    o = o || {};
+    const dest = heavyDest();
+    const peak = o.peak == null ? 0.3 : o.peak;
+    const d = o.dur == null ? 0.34 : o.dur;
+    subBoom(t, dest, o.f0 == null ? 170 : o.f0, o.f1 == null ? 34 : o.f1, d, peak, o.drive == null ? 2.0 : o.drive);
+    if (o.noise !== false) {
+      noise(t, dest, Math.min(0.45, d * 0.8), {
+        type: 'lowpass', freq: o.nf == null ? 1500 : o.nf, freqTo: 180,
+        peak: peak * 0.55, attack: 0.002, release: d * 0.55,
+      });
+    }
+    if (o.click) {
+      tone(t, sfxBus, o.click, 0.03, {
+        type: 'square', peak: peak * 0.11, attack: 0.001, release: 0.025,
+        filter: { type: 'lowpass', freq: 2800 },
+      });
+    }
   }
 
   /* ------------------------------ 音乐调度 ------------------------------ */
@@ -881,6 +1015,9 @@ export function createAudio() {
       return;
     }
     intensityNow += (intensityTarget - intensityNow) * 0.08;
+    // 连击驱动平滑：1.8s 内吃到东西保持；断连后缓慢回落（不做硬切，避免喷射音抽动）
+    const comboAlive = now - lastComboAt < 1.8 ? clamp(lastCombo / 14, 0, 1) : 0;
+    comboDrive += (comboAlive - comboDrive) * (comboAlive > comboDrive ? 0.22 : 0.04);
     const tr = activeTrack;
     if (tr && !tr.dead) {
       if (tr.nextTime < now - 0.05) tr.nextTime = now + 0.02;
@@ -944,6 +1081,17 @@ export function createAudio() {
     } else if (ev.food && ev.food.tier >= 3) {
       bellVoice(t + 0.02, sfxBus, f * 1.5, 0.5, 0.045);
     }
+    // 清脆感：高八度的短 ping + 高连击时的「叮」——很轻，只提亮，不盖音乐
+    const tier = ev.food && ev.food.tier ? ev.food.tier : 1;
+    if (tier >= 2) {
+      tone(t, sfxBus, f * 3.02, 0.06, {
+        type: 'sine', peak: 0.018 + Math.min(0.014, combo * 0.0012),
+        attack: 0.001, release: 0.055,
+      });
+    }
+    if (combo >= 4 && rateOk('eatChime', 0.12)) {
+      bellVoice(t + 0.01, sfxBus, f * 4, 0.22, 0.016);
+    }
   }
 
   function comboChangeSfx(ev, t) {
@@ -957,42 +1105,112 @@ export function createAudio() {
 
   function sprayStartSfx(ev, t) {
     const bed = ensureSprayBed();
+    const bulk = clamp(Number(ev && ev.bulk) || lastBulk || 0.3, 0, 1);
+    lastBulk = bulk;
+    const over = ev && ev.overdrive ? 1 : 0;
     if (bed) {
       bed.lastT = ctx.currentTime;
-      setSprayLevel(0.16 + 0.22 * lastBulk, 0.06);
+      // 起喷就把床顶到较高电平，再交给 spray 事件维持（有「炸开」而不是「淡入」）
+      setSprayLevel(0.20 + 0.28 * bulk + over * 0.08 + 0.10 * comboDrive, 0.045, comboDrive);
     }
-    noise(t, sfxBus, 0.18, { type: 'bandpass', freq: 420, freqTo: 1500, q: 1.1, peak: 0.16, attack: 0.004, release: 0.12 });
-    tone(t, sfxBus, 92, 0.15, { type: 'sine', peak: 0.18, attack: 0.004, release: 0.12, glideTo: 48 });
+    const k = 1 + bulk * 0.5 + over * 0.15;
+    const dest = heavyDest();
+    // 1) 低频爆冲：150Hz 下潜到 32Hz + 轻失真，这是「炸裂」的脚感
+    subBoom(t, dest, 150, 32, 0.4, 0.3 * k, 2.4);
+    // 2) 噪声爆破：一股从闷到亮的气流喷出
+    noise(t, dest, 0.3, {
+      type: 'bandpass', freq: 240, freqTo: 1500, q: 0.9,
+      peak: 0.2 * k, attack: 0.003, release: 0.24,
+    });
+    // 3) 高频撕裂：液滴/颗粒飞溅
+    noise(t + 0.012, dest, 0.22, {
+      type: 'highpass', freq: 3200, freqTo: 900,
+      peak: 0.075 * k, attack: 0.002, release: 0.18,
+    });
+    // 4) 瞬态 click（很短，只给「起」的锐度）
+    tone(t, sfxBus, 2200, 0.022, {
+      type: 'square', peak: 0.05, attack: 0.001, release: 0.02,
+      filter: { type: 'lowpass', freq: 3000 },
+    });
+    // 5) 气泡「噗」：稍晚 50ms，给声音一个下坠的尾巴
+    tone(t + 0.05, sfxBus, 120, 0.12, {
+      type: 'sine', peak: 0.1, attack: 0.002, release: 0.1, glideTo: 185,
+    });
   }
 
   function spraySfx(ev, t) {
     const bed = ensureSprayBed();
-    if (!bed) return;
-    bed.lastT = ctx.currentTime;
-    const bulk = clamp(Number(ev.bulk) || 0, 0, 1);
+    const bulk = clamp(Number(ev && ev.bulk) || 0, 0, 1);
     lastBulk = bulk;
-    const over = ev.overdrive ? 0.1 : 0;
-    setSprayLevel(0.16 + 0.26 * bulk + over, 0.05);
-    if (rateOk('bubble', 0.115) && sfxGuard()) {
-      const f = 260 + Math.random() * 480 + bulk * 180;
-      tone(t, sfxBus, f, 0.07, { type: 'sine', peak: 0.05 + bulk * 0.03, attack: 0.002, release: 0.06, glideTo: f * 1.8 });
+    const over = ev && ev.overdrive ? 1 : 0;
+    if (bed) {
+      bed.lastT = ctx.currentTime;
+      // 持续喷流：基础体型 + 连击 + overdrive，越喷越炸
+      const lv = 0.16 + 0.26 * bulk + 0.10 * comboDrive + over * 0.10;
+      setSprayLevel(lv, 0.05, comboDrive);
+    }
+    // a) 低频轰鸣脉冲（喷流里「咚、咚」的推力），连击/overdrive 时更密更响
+    if (rateOk('sprayThump', over ? 0.07 : 0.1) && sfxGuard()) {
+      const g = clamp(0.035 + 0.055 * comboDrive + 0.05 * over + bulk * 0.02, 0.02, 0.13);
+      tone(t, sfxBus, 66 + Math.random() * 26, 0.12, {
+        type: 'sine', peak: g, attack: 0.003, release: 0.1,
+        glideTo: 40 + Math.random() * 14,
+      });
+    }
+    // b) 连续气流嘶声：带通噪声短喷，音高随 bulk/连击上行（更尖锐 = 更有压力）
+    if (rateOk('bubble', 0.085) && sfxGuard()) {
+      const f = 420 + Math.random() * 620 + bulk * 240 + comboDrive * 520;
+      noise(t, sfxBus, 0.075, {
+        type: 'bandpass', freq: f, q: 1.4,
+        peak: 0.03 + bulk * 0.022 + comboDrive * 0.02,
+        attack: 0.002, release: 0.06,
+      });
+    }
+    // c) 高连击时的「砂砾摩擦」细节（很低，只做质感，不抢音乐）
+    if (comboDrive > 0.35 && rateOk('sprayGrit', 0.16) && sfxGuard()) {
+      tone(t, sfxBus, 240 + Math.random() * 200, 0.055, {
+        type: 'sawtooth', peak: 0.016 + 0.02 * comboDrive,
+        attack: 0.002, release: 0.045,
+        filter: { type: 'lowpass', freq: 900 + 1400 * comboDrive },
+      });
     }
   }
 
   function sprayEndSfx(ev, t) {
     if (spray) {
       spray.lastT = 0;
-      setSprayLevel(0, 0.12);
+      setSprayLevel(0, 0.13, comboDrive);
     }
-    noise(t, sfxBus, 0.22, { type: 'bandpass', freq: 1400, freqTo: 300, q: 1.0, peak: 0.12, attack: 0.004, release: 0.18 });
-    tone(t, sfxBus, 140, 0.16, { type: 'sine', peak: 0.12, attack: 0.004, release: 0.13, glideTo: 60 });
+    // 收尾：断流的「啪」+ 余气嘶嘶 + 低压尾巴
+    noise(t, sfxBus, 0.26, {
+      type: 'bandpass', freq: 1500, freqTo: 260, q: 1.0,
+      peak: 0.13, attack: 0.004, release: 0.2,
+    });
+    noise(t + 0.02, sfxBus, 0.12, {
+      type: 'highpass', freq: 2600, freqTo: 700, peak: 0.05, attack: 0.003, release: 0.1,
+    });
+    subBoom(t, heavyDest(), 120, 38, 0.3, 0.16, 1.6);
+    // 两下「噗嗤」余气（音量递减，避免收尾太吵）
+    for (let i = 0; i < 2; i++) {
+      const dt2 = 0.09 + i * 0.11 + Math.random() * 0.03;
+      tone(t + dt2, sfxBus, 150 - i * 30, 0.08, {
+        type: 'sine', peak: 0.05 - i * 0.018, attack: 0.002, release: 0.07, glideTo: 80,
+      });
+    }
   }
 
   function hurtSfx(ev, t) {
-    const dmg = clamp(Number(ev.dmg) || 10, 1, 60);
+    const dmg = clamp(Number(ev && ev.dmg) || 10, 1, 60);
     const k = clamp(dmg / 24, 0.5, 1.4);
-    tone(t, sfxBus, 175, 0.32, { type: 'sine', peak: 0.4 * k, attack: 0.004, release: 0.28, glideTo: 48 });
-    noise(t, sfxBus, 0.2, { type: 'lowpass', freq: 1200, freqTo: 250, peak: 0.2, attack: 0.003, release: 0.18 });
+    // 厚版：低频下潜（带轻失真）+ 低通噪声，走重音总线吃短混响
+    subBoom(t, heavyDest(), 185, 36, 0.42, 0.36 * k, 2.0);
+    noise(t, heavyDest(), 0.24, {
+      type: 'lowpass', freq: 1400, freqTo: 230, peak: 0.2 * k, attack: 0.003, release: 0.2,
+    });
+    // 中频「闷撞」，让受击有肉体感而不只是低频
+    tone(t + 0.005, sfxBus, 92, 0.18, {
+      type: 'triangle', peak: 0.12 * k, attack: 0.003, release: 0.15, glideTo: 60,
+    });
     tone(t + 0.02, sfxBus, 330, 0.12, {
       type: 'square', peak: 0.05, attack: 0.003, release: 0.1,
       filter: { type: 'lowpass', freq: 900 },
@@ -1036,46 +1254,63 @@ export function createAudio() {
   function bossIntroSfx(ev, t) {
     bossActive = true;
     startMusicInternal('boss');
-    gongVoice(t, sfxBus, mtof(38), 3.4, 0.3);
+    const heavy = heavyDest();
+    // 登场：巨型低频下潜 + 锣/钟 + 合唱，全部吃短混响（空间突然变大）
+    subBoom(t, heavy, 70, 24, 2.6, 0.30, 1.5);
+    impactHit(t + 0.02, { f0: 120, f1: 30, dur: 0.9, peak: 0.22, drive: 2.6, nf: 2200, click: 1600 });
+    gongVoice(t, heavy, mtof(38), 3.4, 0.3);
     gongVoice(t + 0.02, sfxBus, mtof(45), 3.0, 0.13);
-    tone(t, sfxBus, 90, 2.2, { type: 'sine', peak: 0.28, attack: 0.05, release: 1.8, glideTo: 28 });
+    tone(t, heavy, 90, 2.2, { type: 'sine', peak: 0.28, attack: 0.05, release: 1.8, glideTo: 28 });
     for (let i = 0; i < 8; i++) {
-      tomDrum(t + 0.25 + i * 0.13, sfxBus, mtof(38 - (i > 3 ? 12 : 0)), 0.4, 0.12 + i * 0.013);
+      tomDrum(t + 0.25 + i * 0.13, heavy, mtof(38 - (i > 3 ? 12 : 0)), 0.4, 0.12 + i * 0.013);
     }
-    chordVoice('choir', t + 0.35, sfxBus, [mtof(50), mtof(53), mtof(57)], 2.0, 0.03, { attack: 0.9, release: 1.2 });
+    chordVoice('choir', t + 0.35, heavy, [mtof(50), mtof(53), mtof(57)], 2.0, 0.03, { attack: 0.9, release: 1.2 });
   }
 
   function bossPhaseSfx(ev, t) {
-    const phase = ev.phase;
+    const phase = ev && ev.phase;
+    const heavy = heavyDest();
     if (phase === 'suck') {
-      noise(t, sfxBus, 2.0, { type: 'bandpass', freq: 180, freqTo: 2200, q: 2.2, peak: 0.16, attack: 0.6, release: 0.4 });
-      tone(t, sfxBus, 40, 2.0, { type: 'sine', peak: 0.2, attack: 0.5, release: 0.5, glideTo: 70 });
-      tone(t + 0.1, sfxBus, 220, 1.6, {
+      // 吸气：从低到高的宽频风洞 + 上升的次低频（压迫感）
+      noise(t, heavy, 2.0, { type: 'bandpass', freq: 180, freqTo: 2200, q: 2.2, peak: 0.16, attack: 0.6, release: 0.4 });
+      tone(t, heavy, 40, 2.0, { type: 'sine', peak: 0.2, attack: 0.5, release: 0.5, glideTo: 70 });
+      subBoom(t + 0.05, heavy, 34, 58, 1.8, 0.16, 1.2);
+      tone(t + 0.1, heavy, 220, 1.6, {
         type: 'sawtooth', peak: 0.045, attack: 0.6, release: 0.4, glideTo: 520,
         filter: { type: 'lowpass', freq: 1200 },
       });
     } else if (phase === 'rain') {
-      noise(t, sfxBus, 0.9, { type: 'lowpass', freq: 3000, freqTo: 400, peak: 0.12, attack: 0.02, release: 0.5 });
+      // 落食：一串带重量的下落，每颗都带一点低频落地感
+      noise(t, heavy, 0.9, { type: 'lowpass', freq: 3000, freqTo: 400, peak: 0.12, attack: 0.02, release: 0.5 });
       for (let i = 0; i < 5; i++) {
-        tone(t + 0.12 + i * 0.16, sfxBus, mtof(88 - i * 4), 0.2, {
+        tone(t + 0.12 + i * 0.16, heavy, mtof(88 - i * 4), 0.2, {
           type: 'sine', peak: 0.05, attack: 0.005, release: 0.16, glideTo: mtof(80 - i * 4),
         });
       }
+      subBoom(t + 0.12, heavy, 110, 42, 0.3, 0.12, 1.5);
+      subBoom(t + 0.46, heavy, 95, 38, 0.28, 0.10, 1.5);
     } else if (phase === 'jets') {
-      noise(t, sfxBus, 0.5, { type: 'highpass', freq: 900, q: 0.8, peak: 0.08, attack: 0.3, release: 0.15 });
-      tone(t, sfxBus, 300, 0.4, { type: 'square', peak: 0.045, attack: 0.25, release: 0.1, glideTo: 700 });
+      // 冲水弹预警：高压水流蓄能 → 尖锐上扫，提示「要喷了」
+      noise(t, heavy, 0.5, { type: 'highpass', freq: 900, q: 0.8, peak: 0.08, attack: 0.3, release: 0.15 });
+      tone(t, heavy, 300, 0.4, { type: 'square', peak: 0.045, attack: 0.25, release: 0.1, glideTo: 700 });
       bellVoice(t + 0.02, sfxBus, 720, 0.3, 0.045);
+      subBoom(t + 0.1, heavy, 70, 130, 0.5, 0.14, 1.4);
     } else {
-      tone(t, sfxBus, mtof(58), 0.3, { type: 'triangle', peak: 0.07, attack: 0.01, release: 0.25 });
+      tone(t, heavy, mtof(58), 0.3, { type: 'triangle', peak: 0.07, attack: 0.01, release: 0.25 });
     }
   }
 
   function bossHitSfx(ev, t) {
-    const hp = Math.max(0, Number(ev.hp) || 0);
-    const hpMax = Math.max(1, Number(ev.hpMax) || 1);
+    const hp = Math.max(0, Number(ev && ev.hp) || 0);
+    const hpMax = Math.max(1, Number(ev && ev.hpMax) || 1);
     const ratio = clamp(hp / hpMax, 0, 1);
     const f = mtof(72 + (1 - ratio) * 10);
-    noise(t, sfxBus, 0.09, { type: 'bandpass', freq: 2200, freqTo: 900, q: 2.5, peak: 0.11, attack: 0.002, release: 0.08 });
+    // 厚版：一发低频闷击（走重音总线吃短混响），血越少越沉
+    subBoom(t, heavyDest(), 130 - (1 - ratio) * 20, 38, 0.3, 0.20 + (1 - ratio) * 0.06, 1.9);
+    noise(t, heavyDest(), 0.12, {
+      type: 'lowpass', freq: 1400, freqTo: 300, peak: 0.11, attack: 0.002, release: 0.1,
+    });
+    noise(t, sfxBus, 0.09, { type: 'bandpass', freq: 2200, freqTo: 900, q: 2.5, peak: 0.1, attack: 0.002, release: 0.08 });
     tone(t, sfxBus, f, 0.1, {
       type: 'square', peak: 0.045, attack: 0.002, release: 0.08,
       filter: { type: 'lowpass', freq: 3000 },
@@ -1086,19 +1321,35 @@ export function createAudio() {
   }
 
   function toiletJetSfx(ev, t) {
-    noise(t, sfxBus, 0.6, { type: 'bandpass', freq: 2600, freqTo: 500, q: 1.2, peak: 0.17, attack: 0.01, release: 0.45 });
-    noise(t + 0.02, sfxBus, 0.35, { type: 'lowpass', freq: 900, freqTo: 250, peak: 0.13, attack: 0.01, release: 0.3 });
-    tone(t, sfxBus, 120, 0.3, { type: 'sine', peak: 0.14, attack: 0.01, release: 0.25, glideTo: 55 });
+    // 厚重版：低频下潜 + 高压水流的宽频噪声 + 重音总线短混响
+    subBoom(t, heavyDest(), 150, 42, 0.4, 0.24, 2.2);
+    noise(t, heavyDest(), 0.55, {
+      type: 'bandpass', freq: 2600, freqTo: 500, q: 1.2, peak: 0.17, attack: 0.01, release: 0.42,
+    });
+    noise(t + 0.02, heavyDest(), 0.35, {
+      type: 'lowpass', freq: 900, freqTo: 250, peak: 0.13, attack: 0.01, release: 0.3,
+    });
+    tone(t, heavyDest(), 120, 0.3, {
+      type: 'sine', peak: 0.14, attack: 0.01, release: 0.25, glideTo: 55,
+    });
+    // 水流「滋」的高频，让冲水弹方向可听
+    noise(t, sfxBus, 0.18, {
+      type: 'highpass', freq: 3800, peak: 0.045, attack: 0.005, release: 0.15,
+    });
   }
 
   function bossDownSfx(ev, t) {
     bossActive = false;
     stopSprayBed();
-    // 巨型冲水
-    noise(t, sfxBus, 3.0, { type: 'bandpass', freq: 1400, freqTo: 120, q: 1.1, peak: 0.34, attack: 0.05, release: 2.2 });
-    noise(t, sfxBus, 2.6, { type: 'lowpass', freq: 2500, freqTo: 120, peak: 0.22, attack: 0.08, release: 2.0 });
-    tone(t, sfxBus, 70, 2.8, { type: 'sine', peak: 0.38, attack: 0.05, release: 2.2, glideTo: 22 });
-    gongVoice(t, sfxBus, mtof(38), 3.6, 0.28);
+    const heavy = heavyDest();
+    // 巨型冲水（厚版）：低频漩涡 + 次低频塌陷 + 短混响，像整座马桶在塌
+    noise(t, heavy, 3.0, { type: 'bandpass', freq: 1400, freqTo: 120, q: 1.1, peak: 0.32, attack: 0.05, release: 2.2 });
+    noise(t, heavy, 2.6, { type: 'lowpass', freq: 2500, freqTo: 120, peak: 0.22, attack: 0.08, release: 2.0 });
+    subBoom(t, heavy, 70, 20, 2.8, 0.38, 1.6);
+    subBoom(t + 0.05, heavy, 46, 18, 2.4, 0.24, 1.2);
+    impactHit(t, { f0: 150, f1: 26, dur: 0.8, peak: 0.24, drive: 2.8, nf: 2600, click: 1400 });
+    gongVoice(t, heavy, mtof(38), 3.6, 0.28);
+    gongVoice(t + 0.05, sfxBus, mtof(33), 3.4, 0.14);
     // 胜利号角
     const tf = t + 1.5;
     const fan = [0, 4, 7, 12];
@@ -1108,8 +1359,8 @@ export function createAudio() {
         filter: { type: 'lowpass', freq: 2600, freqTo: 1200 },
       });
     }
-    tomDrum(tf, sfxBus, mtof(38), 0.5, 0.3);
-    tomDrum(tf + 0.5, sfxBus, mtof(45), 0.5, 0.24);
+    tomDrum(tf, heavy, mtof(38), 0.5, 0.3);
+    tomDrum(tf + 0.5, heavy, mtof(45), 0.5, 0.24);
     bellVoice(tf + 0.6, sfxBus, mtof(84), 1.6, 0.07);
   }
 
@@ -1157,6 +1408,18 @@ export function createAudio() {
     if (!ev || !ready || !ctx || muted || ctx.state !== 'running') return;
     const type = ev.type;
     const t = ctx.currentTime + 0.012;
+    // 连击驱动：从 eat/combo 事件里跟踪（spray 事件本身不带 combo），
+    // 让持续喷流随连击变厚变炸；受伤/死亡视为断连。
+    if (type === 'eat') {
+      lastCombo = Math.max(1, ev.combo | 0);
+      lastComboAt = ctx.currentTime;
+    } else if (type === 'combo') {
+      lastCombo = Math.max(lastCombo, ev.n | 0);
+      lastComboAt = ctx.currentTime;
+    } else if (type === 'hurt' || type === 'death' || type === 'gameover') {
+      lastCombo = 0;
+      lastComboAt = -1e9;
+    }
     try {
       switch (type) {
         case 'eat':

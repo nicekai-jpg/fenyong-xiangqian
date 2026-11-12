@@ -19,7 +19,7 @@ const stateExpr = `(() => {
   const g = d.game, p = g.player, w = g.world;
   return {
     scene: g.scene, time: +g.time.toFixed(2), fps: g.fps,
-    x: p ? Math.round(p.x) : 0, y: p ? Math.round(p.y) : 0,
+    x: p ? Math.round(p.x) : 0, y: p ? Math.round(p.y) : 0, z: p ? Math.round(p.z ?? 0) : 0,
     fuel: p ? +p.fuel.toFixed(1) : 0, bulk: p ? +p.bulk.toFixed(3) : 0, hp: p ? p.hp : 0,
     combo: p ? p.combo : 0, score: Math.round(g.score), progress: +(g.progress || 0).toFixed(3),
     foods: w ? w.foods.length : 0, rivals: w ? w.rivals.length : 0,
@@ -72,6 +72,7 @@ const checks = [
     record('  分数 > 0', a.score > 0, `score=${a.score}`);
     record('  体型已增长 > 0.1', a.bulk > 0.1, `bulk=${a.bulk}`);
     record('  食物/对手数量正常', a.foods > 100 && a.rivals >= 2, `foods=${a.foods} rivals=${a.rivals}`);
+    record('  3D 隧道数据（z 非零分布）', await page.eval('(() => { const w = window.__dsh.game.world; return w.foods.some((f) => Math.abs(f.z || 0) > 40); })()') === true);
     record('  帧率 >= 50', a.fps >= 50, `fps=${a.fps}`);
     await shot(page, 'play');
 
@@ -93,10 +94,14 @@ const checks = [
     record('  按键后继续前进', b.x > x0 + 200, `x ${x0} → ${b.x}`);
     record('  喷射持续消耗粪能', Math.min(...fuelTrack) < 29, `fuel 序列 ${fuelTrack.join(',')}`);
     record('  仍在 play 场景', b.scene === 'play', b.scene);
-    await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); await new Promise((r) => setTimeout(r, 3500)); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); return true; })()`);
+    await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); await new Promise((r) => setTimeout(r, 1200)); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); return true; })()`);
     await page.wait(200);
     const c = await page.json(stateExpr);
-    record('  按住前进 3.5 秒继续推进', c.x > b.x + 500, `x ${b.x} → ${c.x}`);
+    record('  按住右键 1.2 秒横向移动（z）', c.z > b.z + 80, `z ${b.z} → ${c.z}`);
+    await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp' })); await new Promise((r) => setTimeout(r, 900)); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp' })); return true; })()`);
+    const d = await page.json(stateExpr);
+    record('  按住上键 0.9 秒纵向移动（y）', d.y < c.y - 60, `y ${c.y} → ${d.y}`);
+    record('  自动巡航持续前进', d.x > b.x + 300, `x ${b.x} → ${d.x}`);
     await shot(page, 'play-later');
   }, 300)],
 

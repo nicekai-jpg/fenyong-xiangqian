@@ -27,63 +27,60 @@ function botInput(game) {
   const p = w.player;
   const boss = w.boss && w.boss.active && !w.boss.dead ? w.boss : null;
 
-  let ax = 1;
-  let ay = 0;
+  let ax = 0;   // 左右（z）
+  let ay = 0;   // 上下（y）
   let spray = false;
 
-  // 1) 找前方食物
+  // 1) 找前方食物（3D：横向也要追）
   let food = null, foodD = Infinity;
   for (const f of w.foods) {
     const dx = f.x - p.x;
-    if (dx < 40 || dx > 780) continue;
-    const d = dx + Math.abs(f.y - p.y) * 1.4;
+    if (dx < 30 || dx > 1200) continue;
+    const d = dx + Math.abs(f.y - p.y) * 1.5 + Math.abs(f.z - p.z) * 1.3;
     if (d < foodD) { foodD = d; food = f; }
   }
-  if (food) ay = Math.max(-1, Math.min(1, (food.y - p.y) / 80));
+  if (food) {
+    ay = Math.max(-1, Math.min(1, (food.y - p.y) / 140));
+    ax = Math.max(-1, Math.min(1, (food.z - p.z) / 140));
+  }
 
-  // 2) 躲障碍（礁石/垃圾/净化网/电鳗/冲水弹），优先躲近的
+  // 2) 躲障碍（3D 判断），优先躲最近的
   let danger = null, dangerD = Infinity;
   for (const h of w.hazards) {
     const dx = h.x - p.x;
-    if (dx < -20 || dx > 420) continue;
-    if (Math.abs(h.y - p.y) > p.r + h.r + 70) continue;
-    const d = dx + Math.abs(h.y - p.y);
+    if (dx < -30 || dx > 420) continue;
+    if (Math.abs(h.y - p.y) > p.r + h.r + 60) continue;
+    if (Math.abs(h.z - p.z) > p.r + h.r + 60) continue;
+    const d = dx + Math.abs(h.y - p.y) + Math.abs(h.z - p.z);
     if (d < dangerD) { dangerD = d; danger = h; }
   }
   if (danger) {
     ay = danger.y > p.y ? -1 : 1;
-    if (danger.x - p.x < 240) ax = 0.4;
+    ax = danger.z > p.z ? -1 : 1;
+    if (danger.x - p.x < 240) ay = danger.y > p.y ? -1 : 1;
   }
 
-  // 3) Boss 战
+  // 3) Boss 战（追尾视角：要和马桶嘴对正 z/y，然后喷）
   if (boss) {
     const mouth = boss.mouth;
     const dx = mouth.x - p.x;
     const dy = mouth.y - p.y;
-    const wantDist = 300;
+    const dz = mouth.z - p.z;
     if (boss.phase === 'suck') {
-      // 顶着吸力往回游，同时上下错开嘴巴
-      ax = -1;
-      ay = dy >= 0 ? 0.6 : -0.6;
+      // 被吸的时候往反方向游（x 方向由喷射决定，这里靠上下左右躲）
+      ay = dy >= 0 ? 1 : -1;
+      ax = dz >= 0 ? 1 : -1;
     } else {
-      // 和嘴巴保持水平距离 260~380、上下错开
-      ax = dx > wantDist + 60 ? 0.8 : dx < wantDist - 60 ? -0.8 : 0;
-      ay = Math.abs(dy) < 120 ? (dy > 0 ? -1 : 1) : Math.max(-1, Math.min(1, (dy > 0 ? -1 : 1) * 0.6));
-      // 对得比较正且有粪能就喷
-      if (Math.abs(dy) < 170 && dx > 120 && dx < 500 && p.fuel > 25) {
-        ax = Math.max(ax, 0.2);
-        spray = true;
-      }
-      // 没粪能先吃 Boss 掉的食物
-      if (p.fuel < 25 && food) {
-        ax = food.x > p.x ? 0.7 : -0.7;
-        ay = Math.max(-1, Math.min(1, (food.y - p.y) / 80));
+      ay = Math.max(-1, Math.min(1, dy / 160));
+      ax = Math.max(-1, Math.min(1, dz / 160));
+      if (Math.abs(dy) < 200 && Math.abs(dz) < 220 && dx > 100 && dx < 620 && p.fuel > 20) spray = true;
+      if (p.fuel < 20 && food) {
+        ax = Math.max(-1, Math.min(1, (food.z - p.z) / 120));
+        ay = Math.max(-1, Math.min(1, (food.y - p.y) / 120));
       }
     }
   }
 
-  // 4) 让出生点的墙别卡住
-  if (p.x < 260) ax = 1;
   spray = spray || (p.fuel > 55 && !danger && !boss);
 
   return { axisX: ax, axisY: ay, spray };
