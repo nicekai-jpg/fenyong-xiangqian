@@ -175,5 +175,43 @@ export const LEVELS = [
   },
 ];
 
+
+/** 新手教程关：短、安全、食物多，用来教操作（不进战役） */
+export const TUTORIAL = {
+  id: 'tutorial',
+  index: -1,
+  tutorial: true,
+  name: '新手池',
+  enName: 'TUTORIAL POOL',
+  theme: 'sewer',
+  accent: '#b7ff6a',
+  fogColor: 'rgba(58,74,38,.45)',
+  objective: '跟着提示走一遍：游动、吃东西、喷射、换气、切视角',
+  tagline: '先别急着吃，先学会换气。',
+  length: 7200,
+  parTime: 45,
+  water: { top: 132, bottom: 838 },
+  surfaceY: 250,
+  bgm: 'race1',
+  seed: 424242,
+  foodRate: 1 / 100,
+  foodTable: [
+    { type: 'hotpot', weight: 10 }, { type: 'choudoufu', weight: 14 },
+    { type: 'leekbox', weight: 12 }, { type: 'pidan', weight: 10 },
+    { type: 'xigua', weight: 10 }, { type: 'boba', weight: 8 },
+    { type: 'yogurt', weight: 3 }, { type: 'probiotic', weight: 3 },
+    { type: 'laxative', weight: 2 },
+  ],
+  hazardTable: [],
+  rivalNames: [],
+  rivalSkill: 0.6,
+  boss: null,
+  intro: [
+    '欢迎来到新手池。没有对手，没有礁石，只有你和一池子吃的。',
+    '跟着画面上的提示做一遍，就算出师。',
+  ],
+  tip: '按 C 切视角，按 P 暂停；贴水面会自动换气。',
+};
+
 export const getLevel = (i) => LEVELS[Math.max(0, Math.min(LEVELS.length - 1, i | 0))];
 export const levelCount = () => LEVELS.length;

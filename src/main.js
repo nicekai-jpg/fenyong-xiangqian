@@ -11,7 +11,7 @@ import { createSplat } from './splat.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createWorld, updateSim } from './sim.js';
-import { LEVELS, getLevel } from './levels.js';
+import { LEVELS, getLevel, TUTORIAL } from './levels.js';
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -48,6 +48,7 @@ const game = {
   scene: 'boot',
   sceneT: 0,
   levelIndex: 0,
+  tutorial: null,
   level: LEVELS[0],
   world: null,
   player: null,
@@ -76,6 +77,8 @@ const input = createInput(window, canvas);
 const handlers = {
   onStartLevel(i) { audio.unlock(); startLevel(i); },
   onCustomize() { setScene('customize'); },
+  onTutorial() { startTutorial(); },
+  onSkipTutorial() { startLevel(0); },
   onSettingsChange(next) {
     game.settings = { ...game.settings, ...next };
     saveSettings(game.settings);
@@ -95,6 +98,16 @@ const handlers = {
   onQuit() { setScene('title'); },
 };
 const ui = createUI(uiRoot, handlers);
+
+/* ------------------------------ 新手教程 ------------------------------ */
+const TUTORIAL_STEPS = [
+  { id: 'move', title: '先学会左右走位', text: '按 A / D 或 ← / → 左右挪一挪。人是自动往前游的，不用按前进。' },
+  { id: 'eat', title: '吃 6 个食物', text: '朝食物游过去吃掉。吃 = 回粪能（燃料）+ 涨体型；体型越大喷得越猛，但也越笨。' },
+  { id: 'spray', title: '按住空格喷射', text: '按住空格 1 秒试试。喷射会消耗粪能，喷完记得再吃。' },
+  { id: 'breath', title: '浮上水面换气', text: '上方亮的是水面。浮上去会自动换气，左上角 O₂ 会回满；潜太深会掉氧。' },
+  { id: 'camera', title: '按 C 切换视角', text: '按 C 在「近景追尾」和「远景全身」之间切换，远景能看清整个泳姿。' },
+  { id: 'finish', title: '冲向终点', text: '一路吃一路喷到终点，教程就完成了。' },
+];
 
 /* ------------------------------ 场景机 ------------------------------ */
 function setScene(name) {
@@ -122,6 +135,9 @@ function setScene(name) {
         renderer.reset?.(game);
         ui.showPlay?.(game);
         audio.startMusic?.(game.level.bgm ?? 'race1');
+        if (game.tutorial && !game.tutorial.done) {
+          ui.setTutorialStep?.(game.tutorial.step, TUTORIAL_STEPS[game.tutorial.step], TUTORIAL_STEPS.length);
+        }
         break;
       case 'pause':
         ui.showPause?.(game);
@@ -158,10 +174,9 @@ function setScene(name) {
   }
 }
 
-/** 开一关：重建世界，进入开场卡 */
-function startLevel(index) {
-  const level = getLevel(index);
-  game.levelIndex = level.index ?? index;
+/** 重建世界（startLevel / startTutorial 共用） */
+function setupLevel(level) {
+  game.levelIndex = typeof level.index === 'number' && level.index >= 0 ? level.index : 0;
   game.level = level;
   game.world = createWorld(level);
   game.player = game.world.player;
@@ -182,8 +197,67 @@ function startLevel(index) {
   renderer.reset?.(game);
   splat.reset();
   ui.setHUDVisible?.(false);
+  return level;
+}
+
+/** 开一关：重建世界，进入开场卡 */
+function startLevel(index) {
+  const level = getLevel(index);
+  game.tutorial = null;
+  setupLevel(level);
   setScene('intro');
   return level;
+}
+
+/** 新手教程：直接开一关短教学，不走进场卡 */
+function startTutorial() {
+  game.tutorial = { step: 0, latHeld: 0, sprayT: 0, done: false };
+  setupLevel(TUTORIAL);
+  setScene('play');
+  ui.setTutorialStep?.(0, TUTORIAL_STEPS[0], TUTORIAL_STEPS.length);
+  return TUTORIAL;
+}
+
+/** 每帧检查教程步骤是否完成 */
+function updateTutorial(dt) {
+  const t = game.tutorial;
+  if (!t || t.done) return;
+  const p = game.player;
+  if (!p) return;
+  const tick = () => {
+    t.step++;
+    if (t.step >= TUTORIAL_STEPS.length) return completeTutorial();
+    ui.setTutorialStep?.(t.step, TUTORIAL_STEPS[t.step], TUTORIAL_STEPS.length);
+    audio.playEvent?.({ type: 'flavor', text: '教程进度 +1' });
+  };
+  switch (t.step) {
+    case 0:
+      if (Math.abs(input.axisX) > 0.2) t.latHeld += dt;
+      if (t.latHeld > 0.5) tick();
+      break;
+    case 1:
+      if ((game.stats.eaten ?? 0) >= 6) tick();
+      break;
+    case 2:
+      if (p.spraying) t.sprayT += dt;
+      if (t.sprayT > 1.0) tick();
+      break;
+    case 3:
+      if (p.breathe && p.oxygen > 80) tick();
+      break;
+    case 4:
+      if (game.settings.camera === 'far') tick();
+      break;
+    default:
+      break;
+  }
+}
+
+function completeTutorial() {
+  if (!game.tutorial || game.tutorial.done) return;
+  game.tutorial.done = true;
+  ui.showTutorialDone?.();
+  audio.playEvent?.({ type: 'finish' });
 }
 
 /** 记录通关成绩（victory 界面按 campaign.cleared 渲染三关战绩） */
@@ -288,8 +362,12 @@ function stepSim(dt) {
     } else if (game.dead && !game.result) {
       setScene('gameover');
     } else if (game.result) {
-      recordCampaign(game.result);
-      setScene('results');
+      if (game.tutorial) {
+        completeTutorial();
+      } else {
+        recordCampaign(game.result);
+        setScene('results');
+      }
     }
   }
 }
@@ -320,6 +398,7 @@ function handleSceneKeys() {
       break;
     case 'play':
       if (input.consume('pause')) setScene('pause');
+      else if (game.tutorial?.done && input.consume('confirm')) startLevel(0);
       break;
     case 'pause':
       if (input.consume('pause') || input.consume('confirm')) setScene('play');
@@ -394,6 +473,7 @@ function frame(now) {
       break;
     case 'play':
       stepSim(dt);
+      if (game.tutorial) updateTutorial(dt);
       break;
     default:
       break;
@@ -422,6 +502,7 @@ function applyScreenParam() {
   try {
     if (screen === 'title') { setScene('title'); return true; }
     if (screen === 'customize') { setScene('customize'); return true; }
+    if (screen === 'tutorial') { startTutorial(); return true; }
     const levelParam = params.get('level');
     let li = levelParam != null ? Number(levelParam) : screen === 'boss' ? 2 : 0;
     li = clamp(li | 0, 0, LEVELS.length - 1);
@@ -531,7 +612,7 @@ function writeStatus(dt) {
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, goNextLevel, toggleMute, toggleCamera,
+  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

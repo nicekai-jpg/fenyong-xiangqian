@@ -213,12 +213,14 @@ export function createUI(root, handlers = {}) {
 
     const menu = screen.querySelector('.title-menu');
     const start = mkBtn('btn-primary btn-lg', '<span class="btn-main">开始游戏</span><span class="btn-sub mono">SELECT SWIMMER · ENTER</span>', () => call('onCustomize'));
+    const tut = mkBtn('', '<span class="btn-main">新手教程</span><span class="btn-sub mono">TUTORIAL</span>', () => call('onTutorial'));
     const help = mkBtn('', '<span class="btn-main">操作说明</span><span class="btn-sub mono">HOW TO PLAY</span>', () => {
       helpOpen = !helpOpen;
       screen.classList.toggle('help-open', helpOpen);
     });
     const mute = mkBtn('', muteMarkup(), () => call('onToggleMute'));
     menu.appendChild(start);
+    menu.appendChild(tut);
     menu.appendChild(help);
     menu.appendChild(mute);
     const note = el('div', 'menu-note mono');
@@ -309,7 +311,7 @@ export function createUI(root, handlers = {}) {
 
         <section class="hud-track">
           <div class="track-head">
-            <span class="track-level">第 ${(lv.index ?? 0) + 1} 关 · ${esc(lv.name)}</span>
+            <span class="track-level">${lv.tutorial ? '新手教程' : `第 ${(lv.index ?? 0) + 1} 关`} · ${esc(lv.name)}</span>
             <span class="track-place mono">1 / ${(w?.rivals?.length ?? 0) + 1}</span>
           </div>
           <div class="track-bar">
@@ -406,6 +408,7 @@ export function createUI(root, handlers = {}) {
       hint: screen.querySelector('.hud-hint'),
       hintFaded: false,
       game,
+      tutorialCard: null,
       floaters: screen.querySelector('.floaters'),
       comboBanner: screen.querySelector('.combo-banner'),
       flavor: screen.querySelector('.flavor'),
@@ -418,6 +421,7 @@ export function createUI(root, handlers = {}) {
       },
     };
     if (!hudVisible) hud.root.classList.add('hud-off');
+    attachTutorialCard(game);
     // 首帧先刷一次，避免出现 0 值空窗
     updatePlay(game);
   }
@@ -857,6 +861,76 @@ export function createUI(root, handlers = {}) {
   /* ==========================================================================
    * 事件反馈（只处理 play 中的 HUD 反馈，其它场景安全忽略）
    * ======================================================================== */
+  /* ==========================================================================
+   * TUTORIAL —— 新手教程卡片
+   * ======================================================================== */
+  function attachTutorialCard(game) {
+    if (!hud || !game?.tutorial || hud.tutorialCard) return;
+    const card = document.createElement('section');
+    card.className = 'tutorial-card';
+    card.innerHTML = `
+      <div class="tut-head">
+        <span class="tut-kicker mono">TUTORIAL · 新手教程</span>
+        <span class="tut-count mono"><b class="tut-idx">1</b>/<span class="tut-total">6</span></span>
+      </div>
+      <div class="tut-title"></div>
+      <div class="tut-text"></div>
+      <div class="tut-dots"></div>
+      <button class="clickable tut-skip" type="button">跳过教程 · SKIP</button>`;
+    screen.appendChild(card);
+    card.querySelector('.tut-skip').addEventListener('click', () => call('onSkipTutorial'));
+    hud.tutorialCard = {
+      root: card,
+      idx: card.querySelector('.tut-idx'),
+      total: card.querySelector('.tut-total'),
+      title: card.querySelector('.tut-title'),
+      text: card.querySelector('.tut-text'),
+      dots: card.querySelector('.tut-dots'),
+      step: -1,
+    };
+  }
+
+  function setTutorialStep(i, info, total) {
+    attachTutorialCard(hud?.game);
+    const t = hud?.tutorialCard;
+    if (!t || !info) return;
+    const n = total || 6;
+    t.total.textContent = n;
+    t.idx.textContent = Math.min(i + 1, n);
+    t.title.textContent = info.title || '';
+    t.text.textContent = info.text || '';
+    if (t.dots.childElementCount !== n) {
+      t.dots.innerHTML = Array.from({ length: n }, () => '<i></i>').join('');
+    }
+    Array.from(t.dots.children).forEach((d, k) => d.classList.toggle('on', k <= i));
+    t.step = i;
+    t.root.classList.remove('pop');
+    void t.root.offsetWidth;
+    t.root.classList.add('pop');
+  }
+
+  function showTutorialDone() {
+    if (hud?.tutorialDone) return;
+    if (hud?.tutorialCard) hud.tutorialCard.root.style.display = 'none';
+    const done = document.createElement('div');
+    done.className = 'tutorial-done';
+    done.innerHTML = `
+      <div class="tut-done-panel">
+        <div class="mono tut-done-kicker">TUTORIAL CLEARED</div>
+        <h2 class="tut-done-title">出师了</h2>
+        <div class="tut-done-sub">游、吃、喷、换气、切视角都学会了。正式下水吧。</div>
+        <div class="tut-done-btns"></div>
+        <div class="tut-done-note mono">按 ENTER 开始正式游戏</div>
+      </div>`;
+    screen.appendChild(done);
+    const btns = done.querySelector('.tut-done-btns');
+    btns.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">开始正式游戏</span><span class="btn-sub mono">CAMPAIGN · ENTER</span>', () => call('onStartLevel', 0)));
+    btns.appendChild(mkBtn('', '<span class="btn-main">再练一遍</span><span class="btn-sub mono">RETRY</span>', () => call('onTutorial')));
+    btns.appendChild(mkBtn('', '<span class="btn-main">返回标题</span><span class="btn-sub mono">TITLE</span>', () => call('onTitle')));
+    hud = hud || {};
+    hud.tutorialDone = done;
+  }
+
   function handleEvent(ev) {
     if (!ev || !hud) return;
     switch (ev.type) {
@@ -1071,6 +1145,8 @@ export function createUI(root, handlers = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
+    setTutorialStep, showTutorialDone,
     update, handleEvent, toast, setMuted, setHUDVisible,
+    setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : '近景'; },
   };
 }

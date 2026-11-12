@@ -1552,6 +1552,66 @@ html, body {
 @keyframes o2blink { 50% { opacity: .35; } }
 .cam-mode { color: rgba(255, 215, 106, .9); }
 
+/* ============================================================ TUTORIAL */
+.tutorial-card {
+  position: absolute;
+  left: calc(var(--u) * 40);
+  bottom: calc(var(--u) * 40);
+  width: calc(var(--u) * 470);
+  padding: calc(var(--u) * 16) calc(var(--u) * 20) calc(var(--u) * 14);
+  background: linear-gradient(160deg, rgba(6, 14, 18, .94), rgba(10, 22, 18, .9));
+  border: 1px solid rgba(183, 255, 106, .5);
+  box-shadow: 0 calc(var(--u) * 20) calc(var(--u) * 60) rgba(0, 0, 0, .6), inset 0 0 calc(var(--u) * 40) rgba(183, 255, 106, .06);
+  clip-path: polygon(calc(var(--u) * 16) 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 calc(var(--u) * 16));
+  z-index: 20;
+  pointer-events: auto;
+}
+.tutorial-card.pop { animation: tutPop .35s cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes tutPop {
+  0% { transform: translateY(10px); opacity: .35; }
+  60% { transform: translateY(-2px); opacity: 1; }
+  100% { transform: translateY(0); opacity: 1; }
+}
+.tut-head { display: flex; align-items: center; justify-content: space-between; }
+.tut-kicker { font-size: calc(var(--u) * 9); letter-spacing: .3em; color: rgba(183, 255, 106, .85); }
+.tut-count { font-size: calc(var(--u) * 12); color: rgba(244, 239, 227, .55); }
+.tut-count b { color: #d6ff9a; font-size: calc(var(--u) * 18); }
+.tut-title { margin-top: calc(var(--u) * 6); font-family: var(--font-display, serif); font-size: calc(var(--u) * 26); letter-spacing: .08em; color: #fff8e8; }
+.tut-text { margin-top: calc(var(--u) * 5); font-size: calc(var(--u) * 13); line-height: 1.6; color: rgba(244, 239, 227, .66); }
+.tut-dots { display: flex; gap: calc(var(--u) * 6); margin-top: calc(var(--u) * 12); }
+.tut-dots i { width: calc(var(--u) * 24); height: calc(var(--u) * 3); background: rgba(255, 255, 255, .16); transform: skewX(-24deg); }
+.tut-dots i.on { background: #b7ff6a; box-shadow: 0 0 calc(var(--u) * 10) rgba(183, 255, 106, .55); }
+.tut-skip {
+  margin-top: calc(var(--u) * 12);
+  padding: calc(var(--u) * 5) calc(var(--u) * 12);
+  background: transparent;
+  border: 1px solid rgba(244, 239, 227, .22);
+  color: rgba(244, 239, 227, .5);
+  font-size: calc(var(--u) * 10);
+  letter-spacing: .18em;
+  cursor: pointer;
+}
+.tut-skip:hover { color: #fff; border-color: rgba(255, 255, 255, .5); }
+
+.tutorial-done { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(2, 4, 6, .68); z-index: 40; pointer-events: auto; }
+.tut-done-panel {
+  width: calc(var(--u) * 720);
+  padding: calc(var(--u) * 36) calc(var(--u) * 40) calc(var(--u) * 28);
+  text-align: center;
+  background: linear-gradient(155deg, rgba(8, 16, 14, .97), rgba(10, 24, 18, .94));
+  border: 1px solid rgba(183, 255, 106, .45);
+  clip-path: polygon(calc(var(--u) * 22) 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%, 0 calc(var(--u) * 22));
+  animation: cardInY .5s cubic-bezier(.2, .7, .2, 1) both;
+}
+.tut-done-kicker { font-size: calc(var(--u) * 10); letter-spacing: .4em; color: rgba(183, 255, 106, .8); }
+.tut-done-title { margin: calc(var(--u) * 8) 0 0; font-family: var(--font-display, serif); font-size: calc(var(--u) * 72); letter-spacing: .12em; color: #fff8e8; text-shadow: 0 0 calc(var(--u) * 40) rgba(183, 255, 106, .25); }
+.tut-done-sub { margin-top: calc(var(--u) * 8); font-size: calc(var(--u) * 15); color: rgba(244, 239, 227, .6); }
+.tut-done-btns { display: flex; justify-content: center; gap: calc(var(--u) * 12); margin-top: calc(var(--u) * 26); }
+.tut-done-note { margin-top: calc(var(--u) * 18); font-size: calc(var(--u) * 10); letter-spacing: .2em; color: rgba(244, 239, 227, .3); }
+.tut-done-panel { width: calc(var(--u) * 900); }
+.tut-done-btns { flex-wrap: wrap; }
+.tut-done-btns .btn { min-width: calc(var(--u) * 220); }
+
 </style>
 </head>
 <body>
@@ -2049,11 +2109,50 @@ const LEVELS = [
   },
 ];
 
+
+/** 新手教程关：短、安全、食物多，用来教操作（不进战役） */
+const TUTORIAL = {
+  id: 'tutorial',
+  index: -1,
+  tutorial: true,
+  name: '新手池',
+  enName: 'TUTORIAL POOL',
+  theme: 'sewer',
+  accent: '#b7ff6a',
+  fogColor: 'rgba(58,74,38,.45)',
+  objective: '跟着提示走一遍：游动、吃东西、喷射、换气、切视角',
+  tagline: '先别急着吃，先学会换气。',
+  length: 7200,
+  parTime: 45,
+  water: { top: 132, bottom: 838 },
+  surfaceY: 250,
+  bgm: 'race1',
+  seed: 424242,
+  foodRate: 1 / 100,
+  foodTable: [
+    { type: 'hotpot', weight: 10 }, { type: 'choudoufu', weight: 14 },
+    { type: 'leekbox', weight: 12 }, { type: 'pidan', weight: 10 },
+    { type: 'xigua', weight: 10 }, { type: 'boba', weight: 8 },
+    { type: 'yogurt', weight: 3 }, { type: 'probiotic', weight: 3 },
+    { type: 'laxative', weight: 2 },
+  ],
+  hazardTable: [],
+  rivalNames: [],
+  rivalSkill: 0.6,
+  boss: null,
+  intro: [
+    '欢迎来到新手池。没有对手，没有礁石，只有你和一池子吃的。',
+    '跟着画面上的提示做一遍，就算出师。',
+  ],
+  tip: '按 C 切视角，按 P 暂停；贴水面会自动换气。',
+};
+
 const getLevel = (i) => LEVELS[Math.max(0, Math.min(LEVELS.length - 1, i | 0))];
 const levelCount = () => LEVELS.length;
   __exp.FOODS = FOODS;
   __exp.FOOD_LIST = FOOD_LIST;
   __exp.LEVELS = LEVELS;
+  __exp.TUTORIAL = TUTORIAL;
   __exp.getLevel = getLevel;
   __exp.levelCount = levelCount;
 };
@@ -7659,6 +7758,7 @@ function createWorld(level) {
     length: level.length,
     finishX: level.length - 260,
     surfaceY: level.surfaceY ?? TUNNEL.SURFACE,
+    tutorial: !!level.tutorial,
     bounds,
     rng,
     foods: [],
@@ -9184,12 +9284,14 @@ function createUI(root, handlers = {}) {
 
     const menu = screen.querySelector('.title-menu');
     const start = mkBtn('btn-primary btn-lg', '<span class="btn-main">开始游戏</span><span class="btn-sub mono">SELECT SWIMMER · ENTER</span>', () => call('onCustomize'));
+    const tut = mkBtn('', '<span class="btn-main">新手教程</span><span class="btn-sub mono">TUTORIAL</span>', () => call('onTutorial'));
     const help = mkBtn('', '<span class="btn-main">操作说明</span><span class="btn-sub mono">HOW TO PLAY</span>', () => {
       helpOpen = !helpOpen;
       screen.classList.toggle('help-open', helpOpen);
     });
     const mute = mkBtn('', muteMarkup(), () => call('onToggleMute'));
     menu.appendChild(start);
+    menu.appendChild(tut);
     menu.appendChild(help);
     menu.appendChild(mute);
     const note = el('div', 'menu-note mono');
@@ -9280,7 +9382,7 @@ function createUI(root, handlers = {}) {
 
         <section class="hud-track">
           <div class="track-head">
-            <span class="track-level">第 ${(lv.index ?? 0) + 1} 关 · ${esc(lv.name)}</span>
+            <span class="track-level">${lv.tutorial ? '新手教程' : `第 ${(lv.index ?? 0) + 1} 关`} · ${esc(lv.name)}</span>
             <span class="track-place mono">1 / ${(w?.rivals?.length ?? 0) + 1}</span>
           </div>
           <div class="track-bar">
@@ -9377,6 +9479,7 @@ function createUI(root, handlers = {}) {
       hint: screen.querySelector('.hud-hint'),
       hintFaded: false,
       game,
+      tutorialCard: null,
       floaters: screen.querySelector('.floaters'),
       comboBanner: screen.querySelector('.combo-banner'),
       flavor: screen.querySelector('.flavor'),
@@ -9389,6 +9492,7 @@ function createUI(root, handlers = {}) {
       },
     };
     if (!hudVisible) hud.root.classList.add('hud-off');
+    attachTutorialCard(game);
     // 首帧先刷一次，避免出现 0 值空窗
     updatePlay(game);
   }
@@ -9828,6 +9932,76 @@ function createUI(root, handlers = {}) {
   /* ==========================================================================
    * 事件反馈（只处理 play 中的 HUD 反馈，其它场景安全忽略）
    * ======================================================================== */
+  /* ==========================================================================
+   * TUTORIAL —— 新手教程卡片
+   * ======================================================================== */
+  function attachTutorialCard(game) {
+    if (!hud || !game?.tutorial || hud.tutorialCard) return;
+    const card = document.createElement('section');
+    card.className = 'tutorial-card';
+    card.innerHTML = `
+      <div class="tut-head">
+        <span class="tut-kicker mono">TUTORIAL · 新手教程</span>
+        <span class="tut-count mono"><b class="tut-idx">1</b>/<span class="tut-total">6</span></span>
+      </div>
+      <div class="tut-title"></div>
+      <div class="tut-text"></div>
+      <div class="tut-dots"></div>
+      <button class="clickable tut-skip" type="button">跳过教程 · SKIP</button>`;
+    screen.appendChild(card);
+    card.querySelector('.tut-skip').addEventListener('click', () => call('onSkipTutorial'));
+    hud.tutorialCard = {
+      root: card,
+      idx: card.querySelector('.tut-idx'),
+      total: card.querySelector('.tut-total'),
+      title: card.querySelector('.tut-title'),
+      text: card.querySelector('.tut-text'),
+      dots: card.querySelector('.tut-dots'),
+      step: -1,
+    };
+  }
+
+  function setTutorialStep(i, info, total) {
+    attachTutorialCard(hud?.game);
+    const t = hud?.tutorialCard;
+    if (!t || !info) return;
+    const n = total || 6;
+    t.total.textContent = n;
+    t.idx.textContent = Math.min(i + 1, n);
+    t.title.textContent = info.title || '';
+    t.text.textContent = info.text || '';
+    if (t.dots.childElementCount !== n) {
+      t.dots.innerHTML = Array.from({ length: n }, () => '<i></i>').join('');
+    }
+    Array.from(t.dots.children).forEach((d, k) => d.classList.toggle('on', k <= i));
+    t.step = i;
+    t.root.classList.remove('pop');
+    void t.root.offsetWidth;
+    t.root.classList.add('pop');
+  }
+
+  function showTutorialDone() {
+    if (hud?.tutorialDone) return;
+    if (hud?.tutorialCard) hud.tutorialCard.root.style.display = 'none';
+    const done = document.createElement('div');
+    done.className = 'tutorial-done';
+    done.innerHTML = `
+      <div class="tut-done-panel">
+        <div class="mono tut-done-kicker">TUTORIAL CLEARED</div>
+        <h2 class="tut-done-title">出师了</h2>
+        <div class="tut-done-sub">游、吃、喷、换气、切视角都学会了。正式下水吧。</div>
+        <div class="tut-done-btns"></div>
+        <div class="tut-done-note mono">按 ENTER 开始正式游戏</div>
+      </div>`;
+    screen.appendChild(done);
+    const btns = done.querySelector('.tut-done-btns');
+    btns.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">开始正式游戏</span><span class="btn-sub mono">CAMPAIGN · ENTER</span>', () => call('onStartLevel', 0)));
+    btns.appendChild(mkBtn('', '<span class="btn-main">再练一遍</span><span class="btn-sub mono">RETRY</span>', () => call('onTutorial')));
+    btns.appendChild(mkBtn('', '<span class="btn-main">返回标题</span><span class="btn-sub mono">TITLE</span>', () => call('onTitle')));
+    hud = hud || {};
+    hud.tutorialDone = done;
+  }
+
   function handleEvent(ev) {
     if (!ev || !hud) return;
     switch (ev.type) {
@@ -10042,7 +10216,9 @@ function createUI(root, handlers = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
+    setTutorialStep, showTutorialDone,
     update, handleEvent, toast, setMuted, setHUDVisible,
+    setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : '近景'; },
   };
 }
   __exp.createUI = createUI;
@@ -10062,7 +10238,7 @@ const { createSplat } = __req("splat");
 const { createAudio } = __req("audio");
 const { createUI } = __req("ui");
 const { createWorld, updateSim } = __req("sim");
-const { LEVELS, getLevel } = __req("levels");
+const { LEVELS, getLevel, TUTORIAL } = __req("levels");
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -10099,6 +10275,7 @@ const game = {
   scene: 'boot',
   sceneT: 0,
   levelIndex: 0,
+  tutorial: null,
   level: LEVELS[0],
   world: null,
   player: null,
@@ -10127,6 +10304,8 @@ const input = createInput(window, canvas);
 const handlers = {
   onStartLevel(i) { audio.unlock(); startLevel(i); },
   onCustomize() { setScene('customize'); },
+  onTutorial() { startTutorial(); },
+  onSkipTutorial() { startLevel(0); },
   onSettingsChange(next) {
     game.settings = { ...game.settings, ...next };
     saveSettings(game.settings);
@@ -10146,6 +10325,16 @@ const handlers = {
   onQuit() { setScene('title'); },
 };
 const ui = createUI(uiRoot, handlers);
+
+/* ------------------------------ 新手教程 ------------------------------ */
+const TUTORIAL_STEPS = [
+  { id: 'move', title: '先学会左右走位', text: '按 A / D 或 ← / → 左右挪一挪。人是自动往前游的，不用按前进。' },
+  { id: 'eat', title: '吃 6 个食物', text: '朝食物游过去吃掉。吃 = 回粪能（燃料）+ 涨体型；体型越大喷得越猛，但也越笨。' },
+  { id: 'spray', title: '按住空格喷射', text: '按住空格 1 秒试试。喷射会消耗粪能，喷完记得再吃。' },
+  { id: 'breath', title: '浮上水面换气', text: '上方亮的是水面。浮上去会自动换气，左上角 O₂ 会回满；潜太深会掉氧。' },
+  { id: 'camera', title: '按 C 切换视角', text: '按 C 在「近景追尾」和「远景全身」之间切换，远景能看清整个泳姿。' },
+  { id: 'finish', title: '冲向终点', text: '一路吃一路喷到终点，教程就完成了。' },
+];
 
 /* ------------------------------ 场景机 ------------------------------ */
 function setScene(name) {
@@ -10173,6 +10362,9 @@ function setScene(name) {
         renderer.reset?.(game);
         ui.showPlay?.(game);
         audio.startMusic?.(game.level.bgm ?? 'race1');
+        if (game.tutorial && !game.tutorial.done) {
+          ui.setTutorialStep?.(game.tutorial.step, TUTORIAL_STEPS[game.tutorial.step], TUTORIAL_STEPS.length);
+        }
         break;
       case 'pause':
         ui.showPause?.(game);
@@ -10209,10 +10401,9 @@ function setScene(name) {
   }
 }
 
-/** 开一关：重建世界，进入开场卡 */
-function startLevel(index) {
-  const level = getLevel(index);
-  game.levelIndex = level.index ?? index;
+/** 重建世界（startLevel / startTutorial 共用） */
+function setupLevel(level) {
+  game.levelIndex = typeof level.index === 'number' && level.index >= 0 ? level.index : 0;
   game.level = level;
   game.world = createWorld(level);
   game.player = game.world.player;
@@ -10233,8 +10424,67 @@ function startLevel(index) {
   renderer.reset?.(game);
   splat.reset();
   ui.setHUDVisible?.(false);
+  return level;
+}
+
+/** 开一关：重建世界，进入开场卡 */
+function startLevel(index) {
+  const level = getLevel(index);
+  game.tutorial = null;
+  setupLevel(level);
   setScene('intro');
   return level;
+}
+
+/** 新手教程：直接开一关短教学，不走进场卡 */
+function startTutorial() {
+  game.tutorial = { step: 0, latHeld: 0, sprayT: 0, done: false };
+  setupLevel(TUTORIAL);
+  setScene('play');
+  ui.setTutorialStep?.(0, TUTORIAL_STEPS[0], TUTORIAL_STEPS.length);
+  return TUTORIAL;
+}
+
+/** 每帧检查教程步骤是否完成 */
+function updateTutorial(dt) {
+  const t = game.tutorial;
+  if (!t || t.done) return;
+  const p = game.player;
+  if (!p) return;
+  const tick = () => {
+    t.step++;
+    if (t.step >= TUTORIAL_STEPS.length) return completeTutorial();
+    ui.setTutorialStep?.(t.step, TUTORIAL_STEPS[t.step], TUTORIAL_STEPS.length);
+    audio.playEvent?.({ type: 'flavor', text: '教程进度 +1' });
+  };
+  switch (t.step) {
+    case 0:
+      if (Math.abs(input.axisX) > 0.2) t.latHeld += dt;
+      if (t.latHeld > 0.5) tick();
+      break;
+    case 1:
+      if ((game.stats.eaten ?? 0) >= 6) tick();
+      break;
+    case 2:
+      if (p.spraying) t.sprayT += dt;
+      if (t.sprayT > 1.0) tick();
+      break;
+    case 3:
+      if (p.breathe && p.oxygen > 80) tick();
+      break;
+    case 4:
+      if (game.settings.camera === 'far') tick();
+      break;
+    default:
+      break;
+  }
+}
+
+function completeTutorial() {
+  if (!game.tutorial || game.tutorial.done) return;
+  game.tutorial.done = true;
+  ui.showTutorialDone?.();
+  audio.playEvent?.({ type: 'finish' });
 }
 
 /** 记录通关成绩（victory 界面按 campaign.cleared 渲染三关战绩） */
@@ -10339,8 +10589,12 @@ function stepSim(dt) {
     } else if (game.dead && !game.result) {
       setScene('gameover');
     } else if (game.result) {
-      recordCampaign(game.result);
-      setScene('results');
+      if (game.tutorial) {
+        completeTutorial();
+      } else {
+        recordCampaign(game.result);
+        setScene('results');
+      }
     }
   }
 }
@@ -10371,6 +10625,7 @@ function handleSceneKeys() {
       break;
     case 'play':
       if (input.consume('pause')) setScene('pause');
+      else if (game.tutorial?.done && input.consume('confirm')) startLevel(0);
       break;
     case 'pause':
       if (input.consume('pause') || input.consume('confirm')) setScene('play');
@@ -10445,6 +10700,7 @@ function frame(now) {
       break;
     case 'play':
       stepSim(dt);
+      if (game.tutorial) updateTutorial(dt);
       break;
     default:
       break;
@@ -10473,6 +10729,7 @@ function applyScreenParam() {
   try {
     if (screen === 'title') { setScene('title'); return true; }
     if (screen === 'customize') { setScene('customize'); return true; }
+    if (screen === 'tutorial') { startTutorial(); return true; }
     const levelParam = params.get('level');
     let li = levelParam != null ? Number(levelParam) : screen === 'boss' ? 2 : 0;
     li = clamp(li | 0, 0, LEVELS.length - 1);
@@ -10582,7 +10839,7 @@ function writeStatus(dt) {
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, goNextLevel, toggleMute, toggleCamera,
+  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

@@ -185,6 +185,32 @@ const checks = [
   })],
 
 
+
+  ['新手教程', async () => withPage('新手教程：卡片 → 完成 → 进入正式游戏', '?fast=1&screen=tutorial', async (page) => {
+    await page.wait(900);
+    const a = await page.json(stateExpr);
+    record('  教程直接进入 play', a.scene === 'play', a.scene);
+    const tut = await page.json(`(() => { const g = window.__dsh.game; return { step: g.tutorial?.step, done: g.tutorial?.done, card: !!document.querySelector('.tutorial-card'), title: document.querySelector('.tut-title')?.textContent }; })()`);
+    record('  教程卡已渲染', tut.card && !!tut.title, JSON.stringify(tut));
+    await page.screenshot(`${OUT}/tutorial.png`);
+    // 左右走位推进第一步
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' }))`);
+    await page.wait(900);
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' }))`);
+    const step1 = await page.eval('window.__dsh.game.tutorial.step');
+    record('  操作后教程进度推进', step1 >= 1, `step=${step1}`);
+    // 直接冲线 → 出师面板
+    await page.eval(`(() => { const g = window.__dsh.game; g.player.x = g.world.finishX + 5; window.__dsh.simStep(1); return true; })()`);
+    await page.wait(700);
+    const done = await page.eval('!!document.querySelector(".tutorial-done")');
+    record('  完成教程出现「出师了」面板', done === true);
+    await page.screenshot(`${OUT}/tutorial-done.png`);
+    await page.eval(`(() => { const b = document.querySelector('.tut-done-btns .btn-primary'); b && b.click(); return true; })()`);
+    await page.wait(900);
+    const b = await page.json(stateExpr);
+    record('  出师后进入正式战役', (b.scene === 'intro' || b.scene === 'play') && !b.tutorial, `scene=${b.scene}`);
+  })],
+
   ['选手自定义', async () => withPage('选手自定义：换肤色/泳姿 → 下水', '?fast=1&screen=customize', async (page) => {
     await page.wait(900);
     const a = await page.json(stateExpr);

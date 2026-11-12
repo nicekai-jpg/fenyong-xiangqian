@@ -143,6 +143,7 @@ export function createWorld(level) {
     length: level.length,
     finishX: level.length - 260,
     surfaceY: level.surfaceY ?? TUNNEL.SURFACE,
+    tutorial: !!level.tutorial,
     bounds,
     rng,
     foods: [],
