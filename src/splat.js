@@ -6,7 +6,7 @@
 const W = 1600;
 const H = 900;
 const MAX_SPLATS = 20;
-const COLORS = ['#5a3a18', '#6b4a20', '#7d5a24', '#4a3a14', '#8a6a2a', '#6f5a1c', '#3d4a14', '#5a4a10', '#7a5a1a', '#4a2e10'];
+const COLORS = ['#2f2a10', '#3a3412', '#241c08', '#46380f', '#2c3a10', '#1e2a08', '#4a3a10', '#33400e', '#3b2c0a'];
 
 export function createSplat(canvas) {
   const ctx = canvas.getContext('2d');
@@ -38,20 +38,46 @@ export function createSplat(canvas) {
       });
     }
     const drips = [];
-    const dn = 1 + ((Math.random() * 3) | 0);
+    const dn = 2 + ((Math.random() * 3) | 0);
     for (let i = 0; i < dn; i++) {
       drips.push({
-        dx: rnd(-base * 0.5, base * 0.5),
-        len: base * rnd(0.5, 2.2),
-        w: base * rnd(0.1, 0.22),
-        vy: rnd(18, 60),
+        dx: rnd(-base * 0.6, base * 0.6),
+        len: base * rnd(0.8, 3.2),
+        w: base * rnd(0.09, 0.26),
+        vy: rnd(14, 46),
         y: 0,
+      });
+    }
+    // 粘液拉丝：从污渍下沿垂下来的细丝（比液滴更慢、更细，末端挂一坨）
+    const strands = [];
+    const sn = 2 + ((Math.random() * 3) | 0);
+    for (let i = 0; i < sn; i++) {
+      strands.push({
+        dx: rnd(-base * 0.55, base * 0.55),
+        len: base * rnd(1.0, 3.4),
+        w: base * rnd(0.035, 0.09),
+        sway: rnd(-26, 26),
+        phase: rnd(0, Math.PI * 2),
+        grow: rnd(14, 42),
+        t: 0,
+        blob: base * rnd(0.06, 0.13),
+      });
+    }
+    // 颗粒渣：嵌在污渍里的细小颗粒（脏感）
+    const grains = [];
+    for (let i = 0; i < 16; i++) {
+      const b = blobs[(Math.random() * blobs.length) | 0];
+      grains.push({
+        dx: b.dx + rnd(-b.r * 0.8, b.r * 0.8),
+        dy: b.dy + rnd(-b.r * 0.8, b.r * 0.8),
+        r: Math.max(0.8, base * rnd(0.02, 0.055)),
+        dark: Math.random() < 0.62,
       });
     }
     splats.push({
       x, y, base, color: color || COLORS[(Math.random() * COLORS.length) | 0],
       hue: Math.random() * 360,
-      blobs, drips, life: 0, maxLife: rnd(3.2, 5.6), alpha: 0.86,
+      blobs, drips, strands, grains, life: 0, maxLife: rnd(3.6, 6.4), alpha: 0.9,
     });
     if (splats.length > MAX_SPLATS) splats.splice(0, splats.length - MAX_SPLATS);
     dirty = true;
@@ -142,6 +168,10 @@ export function createSplat(canvas) {
         d.y += d.vy * dt;
         d.len += d.vy * dt * 0.35;
       }
+      for (const st of s.strands) {
+        st.t += dt;
+        st.len += st.grow * dt * 0.6;
+      }
     }
   }
 
@@ -155,6 +185,28 @@ export function createSplat(canvas) {
 
   function drawSplat(c, s, alpha, dt) {
     c.save();
+    // 0) 粘液拉丝：从污渍下沿垂下来，轻轻摆动，末端挂一坨
+    c.globalAlpha = alpha * 0.92;
+    c.fillStyle = s.color;
+    for (const st of s.strands) {
+      const x0 = s.x + st.dx;
+      const y0 = s.y + s.base * 0.18;
+      const sway = Math.sin(time * 1.3 + st.phase) * st.sway;
+      const steps = 12;
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const x = x0 + sway * k * k;
+        const y = y0 + st.len * k;
+        const rr = Math.max(0.7, st.w * (1 - k * 0.72));
+        c.beginPath();
+        c.arc(x, y, rr, 0, Math.PI * 2);
+        c.fill();
+      }
+      // 末端粘坨
+      c.beginPath();
+      c.ellipse(x0 + sway, y0 + st.len, st.blob, st.blob * 1.35, 0, 0, Math.PI * 2);
+      c.fill();
+    }
     c.globalAlpha = alpha;
     // 1) 外圈阴影/边缘（叠一层略大的深色，看起来是糊上去的，不是画的圆）
     c.fillStyle = 'rgba(28,18,6,0.55)';
@@ -172,7 +224,7 @@ export function createSplat(canvas) {
     blobPath(c, s);
     c.clip();
     c.globalCompositeOperation = 'screen';
-    c.globalAlpha = alpha * 0.16;
+    c.globalAlpha = alpha * 0.09;
     const sheen = c.createLinearGradient(s.x - s.base, s.y - s.base, s.x + s.base, s.y + s.base);
     const hue = s.hue + time * 24;
     sheen.addColorStop(0, `hsla(${(hue) % 360}, 100%, 60%, .8)`);
@@ -195,6 +247,14 @@ export function createSplat(canvas) {
       c.fill();
     }
     c.globalCompositeOperation = 'source-over';
+    // 2.5) 颗粒渣（嵌在屎里的小颗粒）
+    for (const g of s.grains) {
+      c.globalAlpha = alpha * (g.dark ? 0.75 : 0.4);
+      c.fillStyle = g.dark ? '#140e04' : 'rgba(190,170,90,0.9)';
+      c.beginPath();
+      c.arc(s.x + g.dx, s.y + g.dy, g.r, 0, Math.PI * 2);
+      c.fill();
+    }
     // 3) 零星小溅点
     c.globalAlpha = alpha * 0.85;
     for (const b of s.blobs) {

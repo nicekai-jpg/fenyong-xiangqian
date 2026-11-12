@@ -691,17 +691,17 @@ function createSwimmer(opts = {}) {
     root.scale.setScalar((opts.scale ?? 2.9) * (1 + b * 0.12));
     // 超载/喷射光晕
     const od = st.overdrive > 0 ? 1 : 0;
-    auraMat.opacity = 0.09 + (spraying ? 0.12 : 0) + od * 0.08 + (st.hitFlash ? st.hitFlash * 0.22 : 0);
-    jetGlowMat.opacity = spraying ? 0.78 : 0;
-    jetGlow.scale.setScalar(spraying ? 92 + Math.sin(t * 35) * 18 : 54);
-    // 喷射光晕：HSL 循环的彩虹色（又脏又绚烂）
+    auraMat.opacity = 0.09 + (spraying ? 0.08 : 0) + od * 0.08 + (st.hitFlash ? st.hitFlash * 0.22 : 0);
+    jetGlowMat.opacity = spraying ? 0.55 : 0;
+    jetGlow.scale.setScalar(spraying ? 76 + Math.sin(t * 35) * 16 : 54);
+    // 喷射光晕：脏绿/暗金，不再彩虹（恶心向）
     if (spraying) {
-      const hue = (t * 0.55) % 1;
-      jetGlowMat.color.setHSL(hue, 0.95, 0.6);
-      auraMat.color.setHSL((hue + 0.45) % 1, 0.85, 0.55);
+      const hue = 0.14 + ((t * 0.10) % 1) * 0.13; // 50°~97°：黄绿 → 墨绿
+      jetGlowMat.color.setHSL(hue, 0.8, od ? 0.5 : 0.32);
+      auraMat.color.setHSL(hue + 0.02, 0.72, od ? 0.4 : 0.26);
     } else if (od) {
-      jetGlowMat.color.setHex(0xffd76a);
-      auraMat.color.setHSL((t * 0.2) % 1, 0.7, 0.6);
+      jetGlowMat.color.setHex(0xd8b03a);
+      auraMat.color.setHSL(0.15, 0.7, 0.42);
     } else if (st.hitFlash > 0.05) {
       auraMat.color.setHex(0xff4030);
     } else {
@@ -1242,11 +1242,11 @@ export function createRenderer(canvas) {
     postU.uWaveR.value = Math.min(1.1, burstAge / 0.34) * 0.75;
     postU.uAberr.value = (quality === 'low' ? 0.005 : 0.008) * (0.3 + fx.burst * 1.7);
     postU.uRadial.value = (quality === 'low' ? 0.06 : 0.13) * fx.burst;
-    // burst 时色调 / 闪白颜色按彩虹循环
+    // burst 时色调：脏绿/暗金（色相 70°~120°），闪白偏黄绿；不再彩虹偏色
     if (fx.burst > 0.01) {
-      _postCol.setHSL((time * 1.7) % 1, 0.9, 0.58);
+      _postCol.setHSL(0.19 + ((time * 0.45) % 1) * 0.14, 0.65, 0.40);
       postU.uTint.value.copy(_postCol);
-      _flashCol.setHSL((time * 2.3) % 1, 0.55, 0.9);
+      _flashCol.setHSL(0.17 + ((time * 1.1) % 1) * 0.09, 0.5, 0.80);
     } else {
       _postCol.setHex(0x9fe8b0);
       postU.uTint.value.copy(_postCol);
@@ -2583,7 +2583,7 @@ export function createRenderer(canvas) {
           color: od ? 0xffd76a : 0xeaffb0,
         });
         // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏 + 后处理爆发
-        const flashCols = [0xc8ffe8, 0xffd8f0, 0xd8f0ff, 0xeaffd8, 0xfff0c8];
+        const flashCols = [0xd8f0a0, 0xc8e878, 0xe0f0b0, 0xb8d868, 0xd0e890];
         flash(flashCols[Math.floor(time * 9) % flashCols.length], 0.40);
         addShake(1.6);
         fovKick = 4;
