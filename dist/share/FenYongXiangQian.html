@@ -68,6 +68,18 @@ html, body {
   outline: none;
 }
 
+/* 起喷瞬间：UI 层跟着抖一下 */
+#ui.screen-kick {
+  animation: screenKick .26s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes screenKick {
+  0% { transform: translate3d(0, 0, 0) scale(1.012); }
+  25% { transform: translate3d(-6px, 4px, 0) scale(1.008) rotate(-.25deg); }
+  50% { transform: translate3d(5px, -3px, 0) scale(1.004) rotate(.18deg); }
+  75% { transform: translate3d(-2px, 1px, 0) scale(1.001); }
+  100% { transform: none; }
+}
+
 /* 屏幕脏污层：叠在 WebGL 上、UI 下 */
 #splat {
   position: absolute;
@@ -2306,6 +2318,7 @@ function createVFX(scene, opts = {}) {
   const cMax = new Float32Array(MAXC);
   const cSize = new Float32Array(MAXC);
   const cGrow = new Uint8Array(MAXC); // 1 = 朝镜头飞来的碎块：越飞越大（近平面处淡出）
+  const cStretch = new Float32Array(MAXC); // >1 = 沿速度方向拉长（motion streak）
   const cRot = new Float32Array(MAXC * 3);
   const cRotV = new Float32Array(MAXC * 3);
   let cHead = 0;
@@ -2402,8 +2415,19 @@ function createVFX(scene, opts = {}) {
     cMax[i] = o.life;
     cSize[i] = o.size ?? 14;
     cGrow[i] = o.grow ? 1 : 0;
-    cRot[i3] = rand(0, 6.28); cRot[i3 + 1] = rand(0, 6.28); cRot[i3 + 2] = rand(0, 6.28);
-    cRotV[i3] = rand(-7, 7); cRotV[i3 + 1] = rand(-7, 7); cRotV[i3 + 2] = rand(-7, 7);
+    const st = o.stretch ?? 1;
+    cStretch[i] = st;
+    if (st > 1.2) {
+      // 拉长的碎块：长轴对准速度方向
+      const sp = Math.hypot(cVel[i3], cVel[i3 + 1], cVel[i3 + 2]) || 1;
+      cRot[i3] = -Math.atan2(cVel[i3 + 1], Math.hypot(cVel[i3], cVel[i3 + 2]));
+      cRot[i3 + 1] = Math.atan2(cVel[i3], cVel[i3 + 2]);
+      cRot[i3 + 2] = rand(0, 6.28);
+      cRotV[i3] = rand(-1.2, 1.2); cRotV[i3 + 1] = rand(-1.2, 1.2); cRotV[i3 + 2] = rand(-4, 4);
+    } else {
+      cRot[i3] = rand(0, 6.28); cRot[i3 + 1] = rand(0, 6.28); cRot[i3 + 2] = rand(0, 6.28);
+      cRotV[i3] = rand(-7, 7); cRotV[i3 + 1] = rand(-7, 7); cRotV[i3 + 2] = rand(-7, 7);
+    }
     const c = toRGB(o.color ?? COL.filth);
     chunkMesh.setColorAt(i, tmpColor.setRGB(c[0], c[1], c[2]));
     colorDirty = true;
@@ -2594,17 +2618,20 @@ function createVFX(scene, opts = {}) {
             color: c, drag: 1.25, grav: -180, alpha: 0.72,
           });
         }
-        // 污物块爆发
-        const cn = quality === 'low' ? 30 : 76;
+        // 污物块爆发（大中小混 + motion streak）
+        const cn = quality === 'low' ? 48 : 150;
         for (let i = 0; i < cn; i++) {
-          const a = rand(0, 6.283), r = rand(0.15, 1);
+          const a = rand(0, 6.283), r = rand(0.12, 1);
+          const sp = rand(0.9, 1.8);
+          const big = Math.random() < 0.18;
           spawnChunk({
-            x: x + rand(-26, 26), y: y + rand(-26, 26), z: z + rand(-18, 18),
-            vx: Math.cos(a) * r * 620,
-            vy: Math.sin(a) * r * 560,
-            vz: -speed * rand(0.3, 1.2),
-            life: rand(0.6, 1.5),
-            size: rand(10, 34),
+            x: x + rand(-30, 30), y: y + rand(-30, 30), z: z + rand(-20, 20),
+            vx: Math.cos(a) * r * 760 * sp,
+            vy: Math.sin(a) * r * 680 * sp,
+            vz: -speed * rand(0.45, 1.7) * sp,
+            life: rand(0.6, 1.25),
+            size: big ? rand(34, 62) : rand(8, 30),
+            stretch: Math.random() < 0.45 ? rand(1.7, 2.8) : 1,
             color: sprayChunkColor(o),
           });
         }
@@ -2612,12 +2639,12 @@ function createVFX(scene, opts = {}) {
         emitGlitter(x, y, z, quality === 'low' ? 6 : 26, { vy: 120, vz: -speed * 0.4 });
         // ★ 朝镜头甩：液滴 + 大碎块（负 z、变大、近平面淡出）
         spawnToward(x, y, z, {
-          n: quality === 'low' ? 26 : 58,
-          chunks: quality === 'low' ? 4 : 13,
-          speed: 2900,
-          spread: 120,
-          chunkMin: 10,
-          chunkMax: 28,
+          n: quality === 'low' ? 30 : 64,
+          chunks: quality === 'low' ? 6 : 18,
+          speed: 3100,
+          spread: 130,
+          chunkMin: 12,
+          chunkMax: 34,
           color: undefined,
         });
         // 彩虹冲击波环：3 个不同色相 + 缩圈
@@ -2627,6 +2654,7 @@ function createVFX(scene, opts = {}) {
         // 更靠镜头的一环：正对镜头炸开，铺满屏幕的“糊脸”冲击（彩色）
         emitRing({ x, y, z: z - 300, radius: 1000, life: 0.46, color: o.overdrive ? 0xffd76a : hslHex(hue0 + 0.58, 1, 0.66), alpha: 0.75 });
         emitRing({ x, y, z: z - 170, radius: 720, life: 0.34, color: hslHex(hue0 + 0.9, 0.8, 0.85), alpha: 0.62 });
+        emitRing({ x, y, z: z - 460, radius: 1600, life: 0.42, color: hslHex(hue0 + 0.05, 1, 0.7), alpha: 0.5 });
         emitBall({ x, y, z, radius: 460, life: 0.5, color: hslHex(hue0 + 0.3, 0.9, 0.72), alpha: 0.62 });
         break;
       }
@@ -2650,6 +2678,7 @@ function createVFX(scene, opts = {}) {
         const power = o.power ?? 420;
         for (let i = 0; i < n; i++) {
           const a = rand(0, 6.283), e = rand(-0.6, 1);
+          const c = o.spectrum ? sprayColor(o, 0.25) : (o.color ?? COL.acid);
           spawn({
             x, y, z,
             vx: Math.cos(a) * power * rand(0.2, 1),
@@ -2657,8 +2686,23 @@ function createVFX(scene, opts = {}) {
             vz: rand(-power, power) * 0.7,
             life: rand(0.3, 0.9),
             s0: rand(8, 22), s1: rand(20, 60),
-            color: o.color ?? COL.acid, drag: 1.6, grav: -140,
+            color: c, drag: 1.6, grav: -140,
           });
+        }
+        if (o.spectrum) {
+          const cn2 = Math.round((o.chunks ?? 0) * (quality === 'low' ? 0.5 : 1));
+          for (let i = 0; i < cn2; i++) {
+            const a = rand(0, 6.283), e = rand(-0.4, 1);
+            spawnChunk({
+              x, y, z,
+              vx: Math.cos(a) * power * rand(0.3, 1.1),
+              vy: Math.sin(a) * power * rand(0.3, 1) + e * power * 0.3,
+              vz: rand(-power, power) * 0.8,
+              life: rand(0.4, 0.9), size: rand(8, 22),
+              stretch: Math.random() < 0.5 ? rand(1.6, 2.4) : 1,
+              color: sprayChunkColor(o),
+            });
+          }
         }
         break;
       }
@@ -2889,7 +2933,8 @@ function createVFX(scene, opts = {}) {
         cRot[i3 + 1] + cRotV[i3 + 1] * (cMax[i] - cLife[i]),
         cRot[i3 + 2] + cRotV[i3 + 2] * (cMax[i] - cLife[i]),
       );
-      dummy.scale.setScalar(Math.max(0.001, sc));
+      if (cStretch[i] > 1.05) dummy.scale.set(Math.max(0.001, sc), Math.max(0.001, sc * 0.55), Math.max(0.001, sc * cStretch[i]));
+      else dummy.scale.setScalar(Math.max(0.001, sc));
       dummy.updateMatrix();
       chunkMesh.setMatrixAt(i, dummy.matrix);
     }
@@ -4074,6 +4119,157 @@ function createRenderer(canvas) {
 
   const vfx = createVFX(scene, { quality, camera });
 
+  /* ========================================================================== */
+  /* 后处理：场景 → RenderTarget → 全屏合成（色差/径向模糊/冲击波/调色/暗角/颗粒） */
+  /* ========================================================================== */
+  const fx = { burst: 0, flash: 0, shake: 0, fovKick: 0, kick: 0 };
+  let burstAge = 0;
+  let camKick = 0;
+  let rt = null;
+  let postScene = null;
+  let postCam = null;
+  let postMat = null;
+  const postU = {
+    tDiffuse: { value: null },
+    uTexel: { value: new THREE.Vector2(1 / W, 1 / H) },
+    uAspect: { value: W / H },
+    uTime: { value: 0 },
+    uBurst: { value: 0 },
+    uFlash: { value: 0 },
+    uTaps: { value: quality === 'low' ? 3 : 7 },
+    uAberr: { value: 0.004 },
+    uRadial: { value: 0 },
+    uWave: { value: 0 },
+    uWaveR: { value: 0 },
+    uVignette: { value: 0.32 },
+    uGrain: { value: 0.032 },
+    uTint: { value: new THREE.Color(0x9fe8b0) },
+    uFlashColor: { value: new THREE.Color(0xffffff) },
+  };
+  const _postCol = new THREE.Color();
+  const _flashCol = new THREE.Color();
+
+  const POST_VS = `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+  `;
+  const POST_FS = `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uTexel;
+    uniform float uAspect, uTime, uBurst, uFlash, uAberr, uRadial, uWave, uWaveR, uVignette, uGrain;
+    uniform int uTaps;
+    uniform vec3 uTint, uFlashColor;
+    varying vec2 vUv;
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+    void main() {
+      vec2 uv = vUv;
+      vec2 c = uv - 0.5;
+      float d = length(c * vec2(uAspect, 1.0));
+
+      // 径向冲击波：环形折射
+      if (uWave > 0.0005) {
+        float ring = exp(-pow((d - uWaveR) * 8.0, 2.0));
+        uv += normalize(c + vec2(1e-5)) * ring * uWave * 0.035;
+      }
+
+      // 色差：RGB 三通道按距中心距离错位
+      float ab = uAberr * (0.35 + uBurst * 1.8) * (0.35 + d);
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + c * ab).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - c * ab).b;
+
+      // 径向 / zoom blur：从屏幕中心向外的 3~7 次拉采样
+      if (uRadial > 0.001) {
+        vec3 zoom = vec3(0.0);
+        for (int i = 0; i < 8; i++) {
+          if (i >= uTaps) break;
+          float t = float(i) / float(uTaps);
+          vec2 suv = (uv - 0.5) * (1.0 - t * uRadial * 0.55) + 0.5;
+          zoom += texture2D(tDiffuse, suv).rgb;
+        }
+        zoom /= float(uTaps);
+        col = mix(col, zoom, clamp(uRadial * 1.8, 0.0, 0.85));
+      }
+
+      // 色彩分级：平时轻微青绿，burst 时提高饱和/对比 + 彩虹色调
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(lum), col, 1.0 + uBurst * 0.55);
+      col = (col - 0.5) * (1.0 + uBurst * 0.28) + 0.5;
+      vec3 baseTint = vec3(0.92, 1.04, 0.96);
+      vec3 tint = mix(baseTint, uTint, clamp(uBurst * 0.85, 0.0, 1.0));
+      col *= tint;
+
+      // 屏幕闪白：中心轻、边缘重（像被冲击波刷了一整屏）
+      float edge = smoothstep(0.12, 0.72, d);
+      col += uFlashColor * uFlash * (0.22 + edge * 0.85);
+
+      // 暗角 + 胶片颗粒
+      col *= 1.0 - uVignette * smoothstep(0.35, 0.95, d) * (1.0 + uBurst * 0.5);
+      col += (hash(uv * vec2(1920.0, 1080.0) + fract(uTime) * 97.0) - 0.5) * uGrain;
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `;
+
+  function postSize() { return quality === 'low' ? [1280, 720] : [W, H]; }
+
+  function buildPost() {
+    if (rt) { rt.dispose(); rt = null; }
+    const [rw, rh] = postSize();
+    rt = new THREE.WebGLRenderTarget(rw, rh, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    rt.texture.encoding = THREE.sRGBEncoding;
+    postU.tDiffuse.value = rt.texture;
+    postU.uTexel.value.set(1 / rw, 1 / rh);
+    postU.uAspect.value = rw / rh;
+    postU.uTaps.value = quality === 'low' ? 3 : 7;
+    if (!postScene) {
+      postScene = new THREE.Scene();
+      postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const geo = new THREE.PlaneGeometry(2, 2);
+      postMat = new THREE.ShaderMaterial({
+        uniforms: postU, vertexShader: POST_VS, fragmentShader: POST_FS,
+        depthTest: false, depthWrite: false, transparent: false,
+      });
+      postScene.add(new THREE.Mesh(geo, postMat));
+    }
+  }
+  buildPost();
+
+  /** 场景先画进 RenderTarget，再用后处理合成到屏幕 */
+  function renderComposite() {
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    postU.uTime.value = time;
+    postU.uBurst.value = fx.burst;
+    postU.uFlash.value = fx.flash;
+    postU.uWave.value = fx.burst > 0.02 ? fx.burst * 0.9 : 0;
+    postU.uWaveR.value = Math.min(1.1, burstAge / 0.34) * 0.75;
+    postU.uAberr.value = (quality === 'low' ? 0.005 : 0.008) * (0.3 + fx.burst * 1.7);
+    postU.uRadial.value = (quality === 'low' ? 0.06 : 0.13) * fx.burst;
+    // burst 时色调 / 闪白颜色按彩虹循环
+    if (fx.burst > 0.01) {
+      _postCol.setHSL((time * 1.7) % 1, 0.9, 0.58);
+      postU.uTint.value.copy(_postCol);
+      _flashCol.setHSL((time * 2.3) % 1, 0.55, 0.9);
+    } else {
+      _postCol.setHex(0x9fe8b0);
+      postU.uTint.value.copy(_postCol);
+      _flashCol.setHex(0xffffff);
+    }
+    postU.uFlashColor.value.copy(_flashCol);
+    renderer.render(postScene, postCam);
+  }
+
   /* ------------------------------- 状态 ------------------------------- */
   let time = 0;
   let themeId = null;
@@ -4935,6 +5131,12 @@ function createRenderer(canvas) {
     camera.position.x = damp(camera.position.x, tx, lam, dt);
     camera.position.y = damp(camera.position.y, ty, lam, dt);
     camera.position.z = damp(camera.position.z, tz, lam, dt);
+    // 爆发瞬间：镜头后坐再弹回（far 视角幅度更大）
+    if (camKick > 0.001) {
+      const kk = camKick * (1 + m * 0.7);
+      camera.position.z -= kk * 190;
+      camera.position.y += kk * 22;
+    }
 
     const boss = w.boss;
     if (boss && boss.active && !boss.dead && boss.mouth) {
@@ -4962,10 +5164,14 @@ function createRenderer(canvas) {
       camera.rotation.z += (Math.random() * 2 - 1) * 0.006 * sh;
       shake = Math.max(0, shake - dt * 4.2 * (1 + shake));
     }
+    // 爆发滚转抖动（±3°）+ 冲击波涟漪期的轻微旋转
+    if (fx.burst > 0.02) {
+      camera.rotation.z += Math.sin(time * 73.0) * 0.055 * fx.burst;
+    }
     // FOV：far 更广（64）；喷射再拉伸
     const baseFov = lerp(TUNNEL.FOV, 64, m);
     const sprayFov = p.spraying ? lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m) : 0;
-    const targetFov = baseFov + sprayFov + fovKick;
+    const targetFov = baseFov + sprayFov + fovKick + fx.burst * 3;
     fovKick = Math.max(0, fovKick - dt * 26);
     camera.fov = damp(camera.fov, targetFov, 6, dt);
     camera.updateProjectionMatrix();
@@ -5320,6 +5526,7 @@ function createRenderer(canvas) {
 
   /* ------------------------------- VFX 驱动 ------------------------------- */
   let sprayAcc = 0;
+  let sprayMiniT = 0;
   function driveVfx(game, dt) {
     const w = game.world;
     const p = w?.player;
@@ -5389,11 +5596,15 @@ function createRenderer(canvas) {
           overdrive: od,
           color: od ? 0xffd76a : 0xeaffb0,
         });
-        // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏
+        // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏 + 后处理爆发
         const flashCols = [0xc8ffe8, 0xffd8f0, 0xd8f0ff, 0xeaffd8, 0xfff0c8];
-        flash(flashCols[Math.floor(time * 9) % flashCols.length], 0.36);
-        addShake(1.3);
-        fovKick = 12;
+        flash(flashCols[Math.floor(time * 9) % flashCols.length], 0.40);
+        addShake(1.6);
+        fovKick = 4;
+        fx.burst = 1;
+        fx.flash = 1;
+        burstAge = 0;
+        camKick = 1;
         break;
       }
       case 'spray': {
@@ -5415,16 +5626,27 @@ function createRenderer(canvas) {
         vfx.emit('hit', { x: ev.z ?? 0, y: -(ev.y ?? MIDY), z: ev.x ?? 0 });
         flash(0xff3a2a, 0.32);
         addShake(0.95);
+        fx.burst = Math.max(fx.burst, 0.6);
+        fx.flash = Math.max(fx.flash, 0.6);
+        burstAge = 0;
+        camKick = Math.max(camKick, 0.55);
         break;
       case 'death':
         vfx.emit('death', { x: ev.z ?? 0, y: -(ev.y ?? MIDY), z: ev.x ?? 0 });
         flash(0xff2020, 0.48);
         addShake(1.6);
+        fx.burst = 1;
+        fx.flash = 1;
+        burstAge = 0;
+        camKick = 1;
         break;
       case 'bossHit':
         vfx.emit('bossHit', { x: ev.z ?? 0, y: -(ev.y ?? MIDY), z: ev.x ?? 0 });
         flash(0xffe08a, 0.16);
         addShake(0.4);
+        fx.burst = Math.max(fx.burst, 0.6);
+        fx.flash = Math.max(fx.flash, 0.5);
+        burstAge = 0;
         break;
       case 'bossDown': {
         const m = ev.boss?.mouth || ev.boss || {};
@@ -5467,7 +5689,8 @@ function createRenderer(canvas) {
       glowGeo.setDrawRange(0, 0);
     }
     titleX = 900;
-    shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0;
+    shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0; sprayMiniT = 0;
+    fx.burst = 0; fx.flash = 0; fx.kick = 0; burstAge = 0; camKick = 0;
     camMode = game?.settings?.camera === 'far' ? 1 : 0;
     camModeTarget = camMode;
     wasAboveWater = false;
@@ -5500,6 +5723,11 @@ function createRenderer(canvas) {
     if (!dt || dt <= 0) dt = 1 / 60;
     time += dt;
     if (game.quality && game.quality !== quality) applyQuality(game.quality);
+    // 爆发参数衰减：burst ~0.35s，flash ~0.08s
+    fx.burst = Math.max(0, fx.burst - dt / 0.35);
+    fx.flash = Math.max(0, fx.flash - dt / 0.08);
+    burstAge += dt;
+    camKick = Math.max(0, camKick - dt * 3.4);
     const w = game.world;
     const custom = game.scene === 'customize';
     // 自定义外观：settings 变化 → 重建玩家模型（颜色类）；泳姿变化走动画层过渡
@@ -5534,7 +5762,10 @@ function createRenderer(canvas) {
     vfx.update(dt);
     updateScreenFx(game, dt);
     game.project = project;
-    renderer.render(scene, camera);
+    fx.shake = shake;
+    fx.fovKick = fovKick;
+    fx.kick = camKick;
+    renderComposite();
   }
 
   function applyQuality(q) {
@@ -5542,6 +5773,7 @@ function createRenderer(canvas) {
     renderer.setPixelRatio(quality === 'low' ? 0.8 : 1);
     renderer.setSize(W, H, false);
     vfx.setQuality(quality);
+    buildPost();
     if (themeRoot) buildTheme(gameRef?.level || { theme: themeId, length: 26000 });
   }
 
@@ -5549,6 +5781,7 @@ function createRenderer(canvas) {
   function resize() {
     renderer.setPixelRatio(quality === 'low' ? 0.8 : 1);
     renderer.setSize(W, H, false);
+    buildPost();
   }
 
   // 初始：标题页也有一整个世界
@@ -5561,6 +5794,7 @@ function createRenderer(canvas) {
     draw, handleEvent, reset, setQuality, resize, project,
     get quality() { return quality; },
     get camMode() { return camMode; },
+    fx,
     get surfaceRoot() { return surfaceRoot; },
   };
 }
@@ -5587,6 +5821,10 @@ function createSplat(canvas) {
   let dirty = false;
   let sprayHeat = 0;
   let lowQuality = false;
+  let flash = 0;
+  let flashHue = 60;
+  let flashColor = null;
+  let flashCount = 0;
 
   function rnd(a = 0, b = 1) { return a + Math.random() * (b - a); }
 
@@ -5647,19 +5885,28 @@ function createSplat(canvas) {
         break;
       }
       case 'sprayStart': {
-        sprayHeat = Math.min(1.6, sprayHeat + 0.25);
+        sprayHeat = Math.min(1.8, sprayHeat + 0.4);
+        flash = 1;
+        flashCount++;
+        flashHue = Math.random() * 360;
+        flashColor = null;
         const [sx, sy] = project(game, ev.x, ev.y, ev.z);
-        spawn(sx + rnd(-120, 120), sy + rnd(-60, 120), rnd(1.1, 1.7));
-        spawn(sx + rnd(-320, 320), sy + rnd(-120, 260), rnd(0.7, 1.2));
+        // 起喷：一圈大污渍 + 边缘溅点，冲击感更猛
+        spawn(sx + rnd(-160, 160), sy + rnd(-80, 160), rnd(1.3, 2.1));
+        spawn(sx + rnd(-420, 420), sy + rnd(-180, 300), rnd(0.8, 1.4));
+        spawn(sx + rnd(-500, 500), sy + rnd(-240, 360), rnd(0.6, 1.1));
+        spawn(rnd(120, 1480), rnd(100, 800), rnd(0.9, 1.6));
         break;
       }
       case 'hurt':
       case 'death': {
-        spawn(rnd(200, 1400), rnd(180, 800), rnd(0.8, 1.4), '#7c1f1a');
+        flash = 0.8; flashCount++; flashHue = 0; flashColor = 'rgba(170,30,20,';
+        spawn(rnd(200, 1400), rnd(180, 800), rnd(0.9, 1.6), '#7c1f1a');
         break;
       }
       case 'bossHit': {
-        spawn(rnd(300, 1300), rnd(220, 780), rnd(1.0, 1.8));
+        flash = 0.9; flashCount++; flashHue = 40; flashColor = null;
+        spawn(rnd(300, 1300), rnd(220, 780), rnd(1.1, 2.0));
         break;
       }
       case 'bossDown': {
@@ -5674,15 +5921,18 @@ function createSplat(canvas) {
   function update(game, dt) {
     time += dt;
     sprayHeat = Math.max(0, sprayHeat - dt * 0.6);
+    if (flash > 0) { flash = Math.max(0, flash - dt * 8); dirty = true; }
+    if (flash > 0 || (!lowQuality && splats.length)) dirty = true;
     const player = game?.player;
     const spraying = !!player?.spraying;
 
-    if (splats.length === 0 && !spraying) {
+    if (splats.length === 0 && !spraying && flash <= 0) {
       if (dirty) { ctx.clearRect(0, 0, W, H); dirty = false; }
       return;
     }
     dirty = true;
     ctx.clearRect(0, 0, W, H);
+    if (flash > 0) drawFlash(ctx, flash, flashHue, flashColor);
     if (!lowQuality) drawLensDirt(ctx, spraying, player, dt);
 
     for (let i = splats.length - 1; i >= 0; i--) {
@@ -5791,6 +6041,28 @@ function createSplat(canvas) {
     c.restore();
   }
 
+  /** 整屏冲击闪：爆发瞬间刷一下（彩色/受伤红），往往只要 100~150ms */
+  function drawFlash(c, k, hue, override) {
+    c.save();
+    const cx = W / 2, cy = H / 2;
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, H * 0.95);
+    const base = override || `hsla(${hue}, 100%, 62%, `;
+    g.addColorStop(0, 'rgba(255,255,255,' + (0.55 * k).toFixed(3) + ')');
+    g.addColorStop(0.25, base + (0.38 * k).toFixed(3) + ')');
+    g.addColorStop(0.7, base + (0.16 * k).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.globalCompositeOperation = 'screen';
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    // 爆心白点
+    c.globalAlpha = Math.min(1, k * 1.1);
+    c.fillStyle = 'rgba(255,255,255,' + (0.5 * k).toFixed(3) + ')';
+    c.beginPath();
+    c.arc(cx, cy, 90 + (1 - k) * 160, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
   /** 镜头脏污 + 喷射时从边缘涌出的速度线（增强“糊到屏幕上”的感觉） */
   function drawLensDirt(c, spraying, player, dt) {
     if (!spraying) return;
@@ -5838,11 +6110,13 @@ function createSplat(canvas) {
   return {
     event,
     update,
-    reset() { splats = []; sprayHeat = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
+    reset() { splats = []; sprayHeat = 0; flash = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
     clear() { this.reset(); },
     setQuality(q) { lowQuality = q === 'low'; },
     get count() { return splats.length; },
     get heat() { return sprayHeat; },
+    get flash() { return flash; },
+    get flashCount() { return flashCount; },
   };
 }
   __exp.createSplat = createSplat;
@@ -5878,13 +6152,23 @@ __mods["audio"] = function (__exp, __req) {
 //   · 厚重感：hurt/bossHit/toiletJet/bossPhase/bossIntro/bossDown 都加低频下潜
 //     （带轻 tanh 失真）与短混响，但峰值受总线压缩与 MASTER_VOL 约束，不刺耳。
 //   · 连击驱动 comboDrive：从 eat/combo 事件跟踪（1.8s 无进账则回落），受伤清零。
+//
+// 冲击力增强 v3（task-11，配 main 的 65ms 顿帧 + 150ms 慢镜）：
+//   · sprayStart：0ms 爆炸核 = 60→25Hz 深 sub + 短 tanh 失真 + 噪声爆破 + 瞬态 click，
+//     叠 200→40Hz「慢镜下坠」长下滑（0.42s）；65ms 处再补「解冻」气流 + 二次 sub，
+//     让顿帧结束时声音把节奏交还。峰值仍走总线压缩 + MASTER 0.55，不爆音。
+//   · spray：喷流床新增常驻 4.2kHz 高通「碎石沙沙」层（随连击/overdrive 增强），
+//     事件侧加随机高频颗粒 + 约 5Hz 周期 sub 推力脉冲。
+//   · hurt/bossHit：双层 sub-boom（一层下潜 + 一层更深更短）+ 低频短混响尾。
+//   · bossDown：55→16Hz 超深 sub + 3.2s 低频余震 + 原有巨型冲水；结尾接
+//     pentatonic 上行「彩虹钟声」收尾。
 // ============================================================================
 
 /* ------------------------------ 常量 ------------------------------ */
 const MASTER_VOL = 0.55;      // 总音量（克制：不炸耳）
 const MUSIC_VOL = 0.62;       // 音乐子总线
 const SFX_VOL = 0.9;          // 音效子总线
-const MAX_SFX_EVENTS = 26;    // 同时存活的音效事件上限
+const MAX_SFX_EVENTS = 32;    // 同时存活的音效事件上限（冲击层变多，抬到 32 留余量）
 const LOOKAHEAD = 0.14;       // 音乐前瞻调度窗口（秒）
 const TICK_MS = 25;           // 调度器唤醒间隔（毫秒）
 
@@ -6517,18 +6801,28 @@ function createAudio() {
     lfoGain.gain.value = 220;
     lfo.connect(lfoGain);
     lfoGain.connect(bp.frequency);
+    // 持续「碎石/颗粒」高频沙沙层：复用同一噪源，单独高通 + 极低增益
+    const gritHp = ctx.createBiquadFilter();
+    gritHp.type = 'highpass';
+    gritHp.frequency.value = 4200;
+    gritHp.Q.value = 0.6;
+    const gritG = ctx.createGain();
+    gritG.gain.value = 0.0001;
     src.connect(bp);
     bp.connect(lp);
     lp.connect(shaper);
     shaper.connect(g);
     g.connect(sfxBus);
+    src.connect(gritHp);
+    gritHp.connect(gritG);
+    gritG.connect(sfxBus);
     rumble.connect(rumbleGain);
     rumbleGain.connect(sfxBus);
     const now = ctx.currentTime;
     src.start(now);
     rumble.start(now);
     lfo.start(now);
-    spray = { src, bp, lp, shaper, g, rumble, rumbleGain, lfo, lfoGain, lastT: 0 };
+    spray = { src, bp, lp, shaper, g, rumble, rumbleGain, lfo, lfoGain, gritHp, gritG, lastT: 0 };
     return spray;
   }
 
@@ -6551,6 +6845,8 @@ function createAudio() {
     spray.bp.frequency.setTargetAtTime(300 + 620 * vv + 360 * dv, now, 0.08);
     spray.lp.frequency.setTargetAtTime(1100 + 2800 * vv + 1900 * dv, now, 0.08);
     if (spray.lfoGain) spray.lfoGain.gain.setTargetAtTime(180 + 160 * vv + 90 * dv, now, 0.1);
+    // 颗粒沙沙层：随连击/overdrive 增强（持续喷也有「碎石在飞」的质感）
+    if (spray.gritG) spray.gritG.gain.setTargetAtTime(0.010 + 0.028 * vv + 0.035 * dv, now, 0.1);
   }
 
   function stopSprayBed() {
@@ -6962,30 +7258,40 @@ function createAudio() {
     if (bed) {
       bed.lastT = ctx.currentTime;
       // 起喷就把床顶到较高电平，再交给 spray 事件维持（有「炸开」而不是「淡入」）
-      setSprayLevel(0.20 + 0.28 * bulk + over * 0.08 + 0.10 * comboDrive, 0.045, comboDrive);
+      setSprayLevel(0.22 + 0.28 * bulk + over * 0.08 + 0.10 * comboDrive, 0.04, comboDrive);
     }
-    const k = 1 + bulk * 0.5 + over * 0.15;
+    const k = 1 + bulk * 0.55 + over * 0.18;
     const dest = heavyDest();
-    // 1) 低频爆冲：150Hz 下潜到 32Hz + 轻失真，这是「炸裂」的脚感
-    subBoom(t, dest, 150, 32, 0.4, 0.3 * k, 2.4);
-    // 2) 噪声爆破：一股从闷到亮的气流喷出
-    noise(t, dest, 0.3, {
-      type: 'bandpass', freq: 240, freqTo: 1500, q: 0.9,
-      peak: 0.2 * k, attack: 0.003, release: 0.24,
+    // ── 0ms「爆炸核」：60→25Hz 深潜 + 短失真 + 噪声爆破
+    //    与 main 的 65ms 顿帧对齐：前 65ms 最大冲击，之后靠尾音接住画面
+    subBoom(t, dest, 60, 25, 0.55, 0.34 * k, 3.2);
+    noise(t, dest, 0.32, {
+      type: 'bandpass', freq: 180, freqTo: 1800, q: 0.8,
+      peak: 0.24 * k, attack: 0.002, release: 0.26,
     });
-    // 3) 高频撕裂：液滴/颗粒飞溅
-    noise(t + 0.012, dest, 0.22, {
-      type: 'highpass', freq: 3200, freqTo: 900,
-      peak: 0.075 * k, attack: 0.002, release: 0.18,
+    noise(t, dest, 0.2, {
+      type: 'highpass', freq: 3400, freqTo: 800,
+      peak: 0.085 * k, attack: 0.002, release: 0.16,
     });
-    // 4) 瞬态 click（很短，只给「起」的锐度）
-    tone(t, sfxBus, 2200, 0.022, {
-      type: 'square', peak: 0.05, attack: 0.001, release: 0.02,
-      filter: { type: 'lowpass', freq: 3000 },
+    tone(t, sfxBus, 2400, 0.025, {
+      type: 'square', peak: 0.06, attack: 0.001, release: 0.022,
+      filter: { type: 'lowpass', freq: 3200 },
     });
-    // 5) 气泡「噗」：稍晚 50ms，给声音一个下坠的尾巴
+    // ── 慢镜下坠：200→40Hz 长下滑 + 低通收暗，听感像时间被拉长（配 150ms 慢镜）
+    subBoom(t + 0.015, dest, 200, 40, 0.42, 0.13 * k, 1.3);
+    tone(t + 0.02, sfxBus, 200, 0.4, {
+      type: 'sawtooth', peak: 0.045, attack: 0.006, release: 0.34, glideTo: 44,
+      filter: { type: 'lowpass', freq: 1300, freqTo: 240 },
+    });
+    // ── 顿帧「解冻」：慢镜结束时重新起速，气流 + 二次低频把节奏交还给游戏
+    noise(t + 0.065, sfxBus, 0.16, {
+      type: 'bandpass', freq: 500, freqTo: 2600, q: 1.0,
+      peak: 0.09, attack: 0.004, release: 0.13,
+    });
+    subBoom(t + 0.07, dest, 78, 30, 0.22, 0.14, 1.6);
+    // ── 气泡「噗」尾巴
     tone(t + 0.05, sfxBus, 120, 0.12, {
-      type: 'sine', peak: 0.1, attack: 0.002, release: 0.1, glideTo: 185,
+      type: 'sine', peak: 0.09, attack: 0.002, release: 0.1, glideTo: 185,
     });
   }
 
@@ -7024,6 +7330,26 @@ function createAudio() {
         attack: 0.002, release: 0.045,
         filter: { type: 'lowpass', freq: 900 + 1400 * comboDrive },
       });
+    }
+    // d) 碎石/颗粒沙沙：极短高频噪声颗粒，随机两种音色（持续喷也有「东西碎掉」的颗粒感）
+    if (rateOk('sprayGravel', 0.045) && sfxGuard()) {
+      const gPeak = 0.012 + 0.016 * comboDrive + bulk * 0.008 + over * 0.006;
+      if (Math.random() < 0.55) {
+        noise(t, sfxBus, 0.035, {
+          type: 'highpass', freq: 3200 + Math.random() * 3200,
+          peak: gPeak, attack: 0.001, release: 0.03,
+        });
+      } else {
+        noise(t, sfxBus, 0.045, {
+          type: 'bandpass', freq: 1100 + Math.random() * 2200, q: 4 + Math.random() * 4,
+          peak: gPeak * 0.85, attack: 0.001, release: 0.04,
+        });
+      }
+    }
+    // e) 周期低频推力脉冲（约 5Hz）：持续喷也有一浪一浪的推进感
+    if (rateOk('sprayPush', 0.19) && sfxGuard()) {
+      const g = 0.05 + 0.05 * comboDrive + 0.05 * over + 0.02 * bulk;
+      subBoom(t, sfxBus, 58, 28, 0.18, g, 1.4);
     }
   }
 
@@ -7065,6 +7391,11 @@ function createAudio() {
     tone(t + 0.02, sfxBus, 330, 0.12, {
       type: 'square', peak: 0.05, attack: 0.003, release: 0.1,
       filter: { type: 'lowpass', freq: 900 },
+    });
+    // 第二层更深 sub-boom + 低频短混响尾：撞上去会有「地动」的余震
+    subBoom(t + 0.012, heavyDest(), 90, 22, 0.55, 0.24 * k, 2.6);
+    noise(t + 0.01, heavyDest(), 0.3, {
+      type: 'lowpass', freq: 600, freqTo: 120, peak: 0.1 * k, attack: 0.004, release: 0.26,
     });
   }
 
@@ -7161,6 +7492,11 @@ function createAudio() {
     noise(t, heavyDest(), 0.12, {
       type: 'lowpass', freq: 1400, freqTo: 300, peak: 0.11, attack: 0.002, release: 0.1,
     });
+    // 第二层 sub-boom：血越少打得越深，配短混响尾
+    subBoom(t + 0.012, heavyDest(), 82, 24, 0.4, 0.15 + (1 - ratio) * 0.05, 2.6);
+    noise(t + 0.01, heavyDest(), 0.18, {
+      type: 'lowpass', freq: 700, freqTo: 140, peak: 0.08, attack: 0.003, release: 0.15,
+    });
     noise(t, sfxBus, 0.09, { type: 'bandpass', freq: 2200, freqTo: 900, q: 2.5, peak: 0.1, attack: 0.002, release: 0.08 });
     tone(t, sfxBus, f, 0.1, {
       type: 'square', peak: 0.045, attack: 0.002, release: 0.08,
@@ -7199,6 +7535,11 @@ function createAudio() {
     subBoom(t, heavy, 70, 20, 2.8, 0.38, 1.6);
     subBoom(t + 0.05, heavy, 46, 18, 2.4, 0.24, 1.2);
     impactHit(t, { f0: 150, f1: 26, dur: 0.8, peak: 0.24, drive: 2.8, nf: 2600, click: 1400 });
+    // 第三层：超深 sub（55→16Hz）+ 长低频余震，让「Boss 塌掉」有物理重量
+    subBoom(t + 0.1, heavy, 55, 16, 3.6, 0.34, 1.8);
+    noise(t + 0.1, heavy, 3.2, {
+      type: 'lowpass', freq: 900, freqTo: 90, peak: 0.16, attack: 0.12, release: 2.4,
+    });
     gongVoice(t, heavy, mtof(38), 3.6, 0.28);
     gongVoice(t + 0.05, sfxBus, mtof(33), 3.4, 0.14);
     // 胜利号角
@@ -7213,6 +7554,21 @@ function createAudio() {
     tomDrum(tf, heavy, mtof(38), 0.5, 0.3);
     tomDrum(tf + 0.5, heavy, mtof(45), 0.5, 0.24);
     bellVoice(tf + 0.6, sfxBus, mtof(84), 1.6, 0.07);
+    // 彩虹/钟声上行：马桶粉碎后的「升天」收尾（pentatonic 上行 + 高八度闪烁）
+    const run = [0, 4, 7, 11, 14, 19, 24];
+    const tr0 = tf + 0.75;
+    for (let i = 0; i < run.length; i++) {
+      const tt = tr0 + i * 0.115;
+      bellVoice(tt, sfxBus, mtof(72 + run[i]), 1.5 + i * 0.08, 0.05 - i * 0.003);
+      tone(tt, sfxBus, mtof(48 + run[i]), 0.9, {
+        type: 'triangle', peak: 0.035, attack: 0.01, release: 0.7,
+      });
+      if (i % 2 === 0) {
+        tone(tt, sfxBus, mtof(96 + run[i]), 0.5, {
+          type: 'sine', peak: 0.012, attack: 0.004, release: 0.45,
+        });
+      }
+    }
   }
 
   function finishSfx(ev, t) {
@@ -10290,6 +10646,7 @@ const game = {
   result: null,
   dead: false,
   muted: false,
+  fx: { hitstop: 0, slow: 0 },
   campaign: { cleared: [], totalScore: 0 },
   settings: loadSettings(),
   quality: params.get('quality') || 'high',
@@ -10551,6 +10908,17 @@ function flushEvents() {
       renderer.handleEvent?.(ev);
       ui.handleEvent?.(ev);
       splat.event(ev, game);
+      if (game.scene === 'play') {
+        if (ev.type === 'sprayStart') {
+          game.fx.hitstop = 0.065;
+          game.fx.slow = 0.15;
+          // HUD 也跟着震一下（DOM 层位移，和 3D 相机震动叠加）
+          uiRoot.classList.remove('screen-kick');
+          void uiRoot.offsetWidth;
+          uiRoot.classList.add('screen-kick');
+        }
+        else if (ev.type === 'hurt' || ev.type === 'bossHit') { game.fx.hitstop = 0.04; }
+      }
       if (ev.type === 'spray') {
         // 喷射升数由 sim 统计（game.stats.sprayLiters），这里不要重复累加
       } else if (ev.type === 'combo') {
@@ -10698,10 +11066,18 @@ function frame(now) {
     case 'bossDown':
       if (game.sceneT > 2.9) setScene('results');
       break;
-    case 'play':
-      stepSim(dt);
-      if (game.tutorial) updateTutorial(dt);
+    case 'play': {
+      const fx = game.fx;
+      if (fx.hitstop > 0) {
+        fx.hitstop -= dt; // 顿帧：sim 不动，但画面继续渲染（粒子和后处理继续动）
+      } else {
+        let scale = 1;
+        if (fx.slow > 0) { fx.slow -= dt; scale = 0.38; }
+        stepSim(dt * scale);
+        if (game.tutorial) updateTutorial(dt * scale);
+      }
       break;
+    }
     default:
       break;
   }
@@ -10831,7 +11207,7 @@ function writeStatus(dt) {
   statusT = 0.1;
   try {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
-      settings: game.settings, splats: splat.count,
+      settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
       oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }

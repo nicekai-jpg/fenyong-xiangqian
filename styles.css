@@ -59,6 +59,18 @@ html, body {
   outline: none;
 }
 
+/* 起喷瞬间：UI 层跟着抖一下 */
+#ui.screen-kick {
+  animation: screenKick .26s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes screenKick {
+  0% { transform: translate3d(0, 0, 0) scale(1.012); }
+  25% { transform: translate3d(-6px, 4px, 0) scale(1.008) rotate(-.25deg); }
+  50% { transform: translate3d(5px, -3px, 0) scale(1.004) rotate(.18deg); }
+  75% { transform: translate3d(-2px, 1px, 0) scale(1.001); }
+  100% { transform: none; }
+}
+
 /* 屏幕脏污层：叠在 WebGL 上、UI 下 */
 #splat {
   position: absolute;

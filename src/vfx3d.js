@@ -146,6 +146,7 @@ export function createVFX(scene, opts = {}) {
   const cMax = new Float32Array(MAXC);
   const cSize = new Float32Array(MAXC);
   const cGrow = new Uint8Array(MAXC); // 1 = 朝镜头飞来的碎块：越飞越大（近平面处淡出）
+  const cStretch = new Float32Array(MAXC); // >1 = 沿速度方向拉长（motion streak）
   const cRot = new Float32Array(MAXC * 3);
   const cRotV = new Float32Array(MAXC * 3);
   let cHead = 0;
@@ -242,8 +243,19 @@ export function createVFX(scene, opts = {}) {
     cMax[i] = o.life;
     cSize[i] = o.size ?? 14;
     cGrow[i] = o.grow ? 1 : 0;
-    cRot[i3] = rand(0, 6.28); cRot[i3 + 1] = rand(0, 6.28); cRot[i3 + 2] = rand(0, 6.28);
-    cRotV[i3] = rand(-7, 7); cRotV[i3 + 1] = rand(-7, 7); cRotV[i3 + 2] = rand(-7, 7);
+    const st = o.stretch ?? 1;
+    cStretch[i] = st;
+    if (st > 1.2) {
+      // 拉长的碎块：长轴对准速度方向
+      const sp = Math.hypot(cVel[i3], cVel[i3 + 1], cVel[i3 + 2]) || 1;
+      cRot[i3] = -Math.atan2(cVel[i3 + 1], Math.hypot(cVel[i3], cVel[i3 + 2]));
+      cRot[i3 + 1] = Math.atan2(cVel[i3], cVel[i3 + 2]);
+      cRot[i3 + 2] = rand(0, 6.28);
+      cRotV[i3] = rand(-1.2, 1.2); cRotV[i3 + 1] = rand(-1.2, 1.2); cRotV[i3 + 2] = rand(-4, 4);
+    } else {
+      cRot[i3] = rand(0, 6.28); cRot[i3 + 1] = rand(0, 6.28); cRot[i3 + 2] = rand(0, 6.28);
+      cRotV[i3] = rand(-7, 7); cRotV[i3 + 1] = rand(-7, 7); cRotV[i3 + 2] = rand(-7, 7);
+    }
     const c = toRGB(o.color ?? COL.filth);
     chunkMesh.setColorAt(i, tmpColor.setRGB(c[0], c[1], c[2]));
     colorDirty = true;
@@ -434,17 +446,20 @@ export function createVFX(scene, opts = {}) {
             color: c, drag: 1.25, grav: -180, alpha: 0.72,
           });
         }
-        // 污物块爆发
-        const cn = quality === 'low' ? 30 : 76;
+        // 污物块爆发（大中小混 + motion streak）
+        const cn = quality === 'low' ? 48 : 150;
         for (let i = 0; i < cn; i++) {
-          const a = rand(0, 6.283), r = rand(0.15, 1);
+          const a = rand(0, 6.283), r = rand(0.12, 1);
+          const sp = rand(0.9, 1.8);
+          const big = Math.random() < 0.18;
           spawnChunk({
-            x: x + rand(-26, 26), y: y + rand(-26, 26), z: z + rand(-18, 18),
-            vx: Math.cos(a) * r * 620,
-            vy: Math.sin(a) * r * 560,
-            vz: -speed * rand(0.3, 1.2),
-            life: rand(0.6, 1.5),
-            size: rand(10, 34),
+            x: x + rand(-30, 30), y: y + rand(-30, 30), z: z + rand(-20, 20),
+            vx: Math.cos(a) * r * 760 * sp,
+            vy: Math.sin(a) * r * 680 * sp,
+            vz: -speed * rand(0.45, 1.7) * sp,
+            life: rand(0.6, 1.25),
+            size: big ? rand(34, 62) : rand(8, 30),
+            stretch: Math.random() < 0.45 ? rand(1.7, 2.8) : 1,
             color: sprayChunkColor(o),
           });
         }
@@ -452,12 +467,12 @@ export function createVFX(scene, opts = {}) {
         emitGlitter(x, y, z, quality === 'low' ? 6 : 26, { vy: 120, vz: -speed * 0.4 });
         // ★ 朝镜头甩：液滴 + 大碎块（负 z、变大、近平面淡出）
         spawnToward(x, y, z, {
-          n: quality === 'low' ? 26 : 58,
-          chunks: quality === 'low' ? 4 : 13,
-          speed: 2900,
-          spread: 120,
-          chunkMin: 10,
-          chunkMax: 28,
+          n: quality === 'low' ? 30 : 64,
+          chunks: quality === 'low' ? 6 : 18,
+          speed: 3100,
+          spread: 130,
+          chunkMin: 12,
+          chunkMax: 34,
           color: undefined,
         });
         // 彩虹冲击波环：3 个不同色相 + 缩圈
@@ -467,6 +482,7 @@ export function createVFX(scene, opts = {}) {
         // 更靠镜头的一环：正对镜头炸开，铺满屏幕的“糊脸”冲击（彩色）
         emitRing({ x, y, z: z - 300, radius: 1000, life: 0.46, color: o.overdrive ? 0xffd76a : hslHex(hue0 + 0.58, 1, 0.66), alpha: 0.75 });
         emitRing({ x, y, z: z - 170, radius: 720, life: 0.34, color: hslHex(hue0 + 0.9, 0.8, 0.85), alpha: 0.62 });
+        emitRing({ x, y, z: z - 460, radius: 1600, life: 0.42, color: hslHex(hue0 + 0.05, 1, 0.7), alpha: 0.5 });
         emitBall({ x, y, z, radius: 460, life: 0.5, color: hslHex(hue0 + 0.3, 0.9, 0.72), alpha: 0.62 });
         break;
       }
@@ -490,6 +506,7 @@ export function createVFX(scene, opts = {}) {
         const power = o.power ?? 420;
         for (let i = 0; i < n; i++) {
           const a = rand(0, 6.283), e = rand(-0.6, 1);
+          const c = o.spectrum ? sprayColor(o, 0.25) : (o.color ?? COL.acid);
           spawn({
             x, y, z,
             vx: Math.cos(a) * power * rand(0.2, 1),
@@ -497,8 +514,23 @@ export function createVFX(scene, opts = {}) {
             vz: rand(-power, power) * 0.7,
             life: rand(0.3, 0.9),
             s0: rand(8, 22), s1: rand(20, 60),
-            color: o.color ?? COL.acid, drag: 1.6, grav: -140,
+            color: c, drag: 1.6, grav: -140,
           });
+        }
+        if (o.spectrum) {
+          const cn2 = Math.round((o.chunks ?? 0) * (quality === 'low' ? 0.5 : 1));
+          for (let i = 0; i < cn2; i++) {
+            const a = rand(0, 6.283), e = rand(-0.4, 1);
+            spawnChunk({
+              x, y, z,
+              vx: Math.cos(a) * power * rand(0.3, 1.1),
+              vy: Math.sin(a) * power * rand(0.3, 1) + e * power * 0.3,
+              vz: rand(-power, power) * 0.8,
+              life: rand(0.4, 0.9), size: rand(8, 22),
+              stretch: Math.random() < 0.5 ? rand(1.6, 2.4) : 1,
+              color: sprayChunkColor(o),
+            });
+          }
         }
         break;
       }
@@ -729,7 +761,8 @@ export function createVFX(scene, opts = {}) {
         cRot[i3 + 1] + cRotV[i3 + 1] * (cMax[i] - cLife[i]),
         cRot[i3 + 2] + cRotV[i3 + 2] * (cMax[i] - cLife[i]),
       );
-      dummy.scale.setScalar(Math.max(0.001, sc));
+      if (cStretch[i] > 1.05) dummy.scale.set(Math.max(0.001, sc), Math.max(0.001, sc * 0.55), Math.max(0.001, sc * cStretch[i]));
+      else dummy.scale.setScalar(Math.max(0.001, sc));
       dummy.updateMatrix();
       chunkMesh.setMatrixAt(i, dummy.matrix);
     }

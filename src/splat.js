@@ -17,6 +17,10 @@ export function createSplat(canvas) {
   let dirty = false;
   let sprayHeat = 0;
   let lowQuality = false;
+  let flash = 0;
+  let flashHue = 60;
+  let flashColor = null;
+  let flashCount = 0;
 
   function rnd(a = 0, b = 1) { return a + Math.random() * (b - a); }
 
@@ -77,19 +81,28 @@ export function createSplat(canvas) {
         break;
       }
       case 'sprayStart': {
-        sprayHeat = Math.min(1.6, sprayHeat + 0.25);
+        sprayHeat = Math.min(1.8, sprayHeat + 0.4);
+        flash = 1;
+        flashCount++;
+        flashHue = Math.random() * 360;
+        flashColor = null;
         const [sx, sy] = project(game, ev.x, ev.y, ev.z);
-        spawn(sx + rnd(-120, 120), sy + rnd(-60, 120), rnd(1.1, 1.7));
-        spawn(sx + rnd(-320, 320), sy + rnd(-120, 260), rnd(0.7, 1.2));
+        // 起喷：一圈大污渍 + 边缘溅点，冲击感更猛
+        spawn(sx + rnd(-160, 160), sy + rnd(-80, 160), rnd(1.3, 2.1));
+        spawn(sx + rnd(-420, 420), sy + rnd(-180, 300), rnd(0.8, 1.4));
+        spawn(sx + rnd(-500, 500), sy + rnd(-240, 360), rnd(0.6, 1.1));
+        spawn(rnd(120, 1480), rnd(100, 800), rnd(0.9, 1.6));
         break;
       }
       case 'hurt':
       case 'death': {
-        spawn(rnd(200, 1400), rnd(180, 800), rnd(0.8, 1.4), '#7c1f1a');
+        flash = 0.8; flashCount++; flashHue = 0; flashColor = 'rgba(170,30,20,';
+        spawn(rnd(200, 1400), rnd(180, 800), rnd(0.9, 1.6), '#7c1f1a');
         break;
       }
       case 'bossHit': {
-        spawn(rnd(300, 1300), rnd(220, 780), rnd(1.0, 1.8));
+        flash = 0.9; flashCount++; flashHue = 40; flashColor = null;
+        spawn(rnd(300, 1300), rnd(220, 780), rnd(1.1, 2.0));
         break;
       }
       case 'bossDown': {
@@ -104,15 +117,18 @@ export function createSplat(canvas) {
   function update(game, dt) {
     time += dt;
     sprayHeat = Math.max(0, sprayHeat - dt * 0.6);
+    if (flash > 0) { flash = Math.max(0, flash - dt * 8); dirty = true; }
+    if (flash > 0 || (!lowQuality && splats.length)) dirty = true;
     const player = game?.player;
     const spraying = !!player?.spraying;
 
-    if (splats.length === 0 && !spraying) {
+    if (splats.length === 0 && !spraying && flash <= 0) {
       if (dirty) { ctx.clearRect(0, 0, W, H); dirty = false; }
       return;
     }
     dirty = true;
     ctx.clearRect(0, 0, W, H);
+    if (flash > 0) drawFlash(ctx, flash, flashHue, flashColor);
     if (!lowQuality) drawLensDirt(ctx, spraying, player, dt);
 
     for (let i = splats.length - 1; i >= 0; i--) {
@@ -221,6 +237,28 @@ export function createSplat(canvas) {
     c.restore();
   }
 
+  /** 整屏冲击闪：爆发瞬间刷一下（彩色/受伤红），往往只要 100~150ms */
+  function drawFlash(c, k, hue, override) {
+    c.save();
+    const cx = W / 2, cy = H / 2;
+    const g = c.createRadialGradient(cx, cy, 0, cx, cy, H * 0.95);
+    const base = override || `hsla(${hue}, 100%, 62%, `;
+    g.addColorStop(0, 'rgba(255,255,255,' + (0.55 * k).toFixed(3) + ')');
+    g.addColorStop(0.25, base + (0.38 * k).toFixed(3) + ')');
+    g.addColorStop(0.7, base + (0.16 * k).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    c.globalCompositeOperation = 'screen';
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    // 爆心白点
+    c.globalAlpha = Math.min(1, k * 1.1);
+    c.fillStyle = 'rgba(255,255,255,' + (0.5 * k).toFixed(3) + ')';
+    c.beginPath();
+    c.arc(cx, cy, 90 + (1 - k) * 160, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
   /** 镜头脏污 + 喷射时从边缘涌出的速度线（增强“糊到屏幕上”的感觉） */
   function drawLensDirt(c, spraying, player, dt) {
     if (!spraying) return;
@@ -268,10 +306,12 @@ export function createSplat(canvas) {
   return {
     event,
     update,
-    reset() { splats = []; sprayHeat = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
+    reset() { splats = []; sprayHeat = 0; flash = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
     clear() { this.reset(); },
     setQuality(q) { lowQuality = q === 'low'; },
     get count() { return splats.length; },
     get heat() { return sprayHeat; },
+    get flash() { return flash; },
+    get flashCount() { return flashCount; },
   };
 }

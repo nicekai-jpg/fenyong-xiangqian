@@ -27,13 +27,23 @@
 //   · 厚重感：hurt/bossHit/toiletJet/bossPhase/bossIntro/bossDown 都加低频下潜
 //     （带轻 tanh 失真）与短混响，但峰值受总线压缩与 MASTER_VOL 约束，不刺耳。
 //   · 连击驱动 comboDrive：从 eat/combo 事件跟踪（1.8s 无进账则回落），受伤清零。
+//
+// 冲击力增强 v3（task-11，配 main 的 65ms 顿帧 + 150ms 慢镜）：
+//   · sprayStart：0ms 爆炸核 = 60→25Hz 深 sub + 短 tanh 失真 + 噪声爆破 + 瞬态 click，
+//     叠 200→40Hz「慢镜下坠」长下滑（0.42s）；65ms 处再补「解冻」气流 + 二次 sub，
+//     让顿帧结束时声音把节奏交还。峰值仍走总线压缩 + MASTER 0.55，不爆音。
+//   · spray：喷流床新增常驻 4.2kHz 高通「碎石沙沙」层（随连击/overdrive 增强），
+//     事件侧加随机高频颗粒 + 约 5Hz 周期 sub 推力脉冲。
+//   · hurt/bossHit：双层 sub-boom（一层下潜 + 一层更深更短）+ 低频短混响尾。
+//   · bossDown：55→16Hz 超深 sub + 3.2s 低频余震 + 原有巨型冲水；结尾接
+//     pentatonic 上行「彩虹钟声」收尾。
 // ============================================================================
 
 /* ------------------------------ 常量 ------------------------------ */
 const MASTER_VOL = 0.55;      // 总音量（克制：不炸耳）
 const MUSIC_VOL = 0.62;       // 音乐子总线
 const SFX_VOL = 0.9;          // 音效子总线
-const MAX_SFX_EVENTS = 26;    // 同时存活的音效事件上限
+const MAX_SFX_EVENTS = 32;    // 同时存活的音效事件上限（冲击层变多，抬到 32 留余量）
 const LOOKAHEAD = 0.14;       // 音乐前瞻调度窗口（秒）
 const TICK_MS = 25;           // 调度器唤醒间隔（毫秒）
 
@@ -666,18 +676,28 @@ export function createAudio() {
     lfoGain.gain.value = 220;
     lfo.connect(lfoGain);
     lfoGain.connect(bp.frequency);
+    // 持续「碎石/颗粒」高频沙沙层：复用同一噪源，单独高通 + 极低增益
+    const gritHp = ctx.createBiquadFilter();
+    gritHp.type = 'highpass';
+    gritHp.frequency.value = 4200;
+    gritHp.Q.value = 0.6;
+    const gritG = ctx.createGain();
+    gritG.gain.value = 0.0001;
     src.connect(bp);
     bp.connect(lp);
     lp.connect(shaper);
     shaper.connect(g);
     g.connect(sfxBus);
+    src.connect(gritHp);
+    gritHp.connect(gritG);
+    gritG.connect(sfxBus);
     rumble.connect(rumbleGain);
     rumbleGain.connect(sfxBus);
     const now = ctx.currentTime;
     src.start(now);
     rumble.start(now);
     lfo.start(now);
-    spray = { src, bp, lp, shaper, g, rumble, rumbleGain, lfo, lfoGain, lastT: 0 };
+    spray = { src, bp, lp, shaper, g, rumble, rumbleGain, lfo, lfoGain, gritHp, gritG, lastT: 0 };
     return spray;
   }
 
@@ -700,6 +720,8 @@ export function createAudio() {
     spray.bp.frequency.setTargetAtTime(300 + 620 * vv + 360 * dv, now, 0.08);
     spray.lp.frequency.setTargetAtTime(1100 + 2800 * vv + 1900 * dv, now, 0.08);
     if (spray.lfoGain) spray.lfoGain.gain.setTargetAtTime(180 + 160 * vv + 90 * dv, now, 0.1);
+    // 颗粒沙沙层：随连击/overdrive 增强（持续喷也有「碎石在飞」的质感）
+    if (spray.gritG) spray.gritG.gain.setTargetAtTime(0.010 + 0.028 * vv + 0.035 * dv, now, 0.1);
   }
 
   function stopSprayBed() {
@@ -1111,30 +1133,40 @@ export function createAudio() {
     if (bed) {
       bed.lastT = ctx.currentTime;
       // 起喷就把床顶到较高电平，再交给 spray 事件维持（有「炸开」而不是「淡入」）
-      setSprayLevel(0.20 + 0.28 * bulk + over * 0.08 + 0.10 * comboDrive, 0.045, comboDrive);
+      setSprayLevel(0.22 + 0.28 * bulk + over * 0.08 + 0.10 * comboDrive, 0.04, comboDrive);
     }
-    const k = 1 + bulk * 0.5 + over * 0.15;
+    const k = 1 + bulk * 0.55 + over * 0.18;
     const dest = heavyDest();
-    // 1) 低频爆冲：150Hz 下潜到 32Hz + 轻失真，这是「炸裂」的脚感
-    subBoom(t, dest, 150, 32, 0.4, 0.3 * k, 2.4);
-    // 2) 噪声爆破：一股从闷到亮的气流喷出
-    noise(t, dest, 0.3, {
-      type: 'bandpass', freq: 240, freqTo: 1500, q: 0.9,
-      peak: 0.2 * k, attack: 0.003, release: 0.24,
+    // ── 0ms「爆炸核」：60→25Hz 深潜 + 短失真 + 噪声爆破
+    //    与 main 的 65ms 顿帧对齐：前 65ms 最大冲击，之后靠尾音接住画面
+    subBoom(t, dest, 60, 25, 0.55, 0.34 * k, 3.2);
+    noise(t, dest, 0.32, {
+      type: 'bandpass', freq: 180, freqTo: 1800, q: 0.8,
+      peak: 0.24 * k, attack: 0.002, release: 0.26,
     });
-    // 3) 高频撕裂：液滴/颗粒飞溅
-    noise(t + 0.012, dest, 0.22, {
-      type: 'highpass', freq: 3200, freqTo: 900,
-      peak: 0.075 * k, attack: 0.002, release: 0.18,
+    noise(t, dest, 0.2, {
+      type: 'highpass', freq: 3400, freqTo: 800,
+      peak: 0.085 * k, attack: 0.002, release: 0.16,
     });
-    // 4) 瞬态 click（很短，只给「起」的锐度）
-    tone(t, sfxBus, 2200, 0.022, {
-      type: 'square', peak: 0.05, attack: 0.001, release: 0.02,
-      filter: { type: 'lowpass', freq: 3000 },
+    tone(t, sfxBus, 2400, 0.025, {
+      type: 'square', peak: 0.06, attack: 0.001, release: 0.022,
+      filter: { type: 'lowpass', freq: 3200 },
     });
-    // 5) 气泡「噗」：稍晚 50ms，给声音一个下坠的尾巴
+    // ── 慢镜下坠：200→40Hz 长下滑 + 低通收暗，听感像时间被拉长（配 150ms 慢镜）
+    subBoom(t + 0.015, dest, 200, 40, 0.42, 0.13 * k, 1.3);
+    tone(t + 0.02, sfxBus, 200, 0.4, {
+      type: 'sawtooth', peak: 0.045, attack: 0.006, release: 0.34, glideTo: 44,
+      filter: { type: 'lowpass', freq: 1300, freqTo: 240 },
+    });
+    // ── 顿帧「解冻」：慢镜结束时重新起速，气流 + 二次低频把节奏交还给游戏
+    noise(t + 0.065, sfxBus, 0.16, {
+      type: 'bandpass', freq: 500, freqTo: 2600, q: 1.0,
+      peak: 0.09, attack: 0.004, release: 0.13,
+    });
+    subBoom(t + 0.07, dest, 78, 30, 0.22, 0.14, 1.6);
+    // ── 气泡「噗」尾巴
     tone(t + 0.05, sfxBus, 120, 0.12, {
-      type: 'sine', peak: 0.1, attack: 0.002, release: 0.1, glideTo: 185,
+      type: 'sine', peak: 0.09, attack: 0.002, release: 0.1, glideTo: 185,
     });
   }
 
@@ -1173,6 +1205,26 @@ export function createAudio() {
         attack: 0.002, release: 0.045,
         filter: { type: 'lowpass', freq: 900 + 1400 * comboDrive },
       });
+    }
+    // d) 碎石/颗粒沙沙：极短高频噪声颗粒，随机两种音色（持续喷也有「东西碎掉」的颗粒感）
+    if (rateOk('sprayGravel', 0.045) && sfxGuard()) {
+      const gPeak = 0.012 + 0.016 * comboDrive + bulk * 0.008 + over * 0.006;
+      if (Math.random() < 0.55) {
+        noise(t, sfxBus, 0.035, {
+          type: 'highpass', freq: 3200 + Math.random() * 3200,
+          peak: gPeak, attack: 0.001, release: 0.03,
+        });
+      } else {
+        noise(t, sfxBus, 0.045, {
+          type: 'bandpass', freq: 1100 + Math.random() * 2200, q: 4 + Math.random() * 4,
+          peak: gPeak * 0.85, attack: 0.001, release: 0.04,
+        });
+      }
+    }
+    // e) 周期低频推力脉冲（约 5Hz）：持续喷也有一浪一浪的推进感
+    if (rateOk('sprayPush', 0.19) && sfxGuard()) {
+      const g = 0.05 + 0.05 * comboDrive + 0.05 * over + 0.02 * bulk;
+      subBoom(t, sfxBus, 58, 28, 0.18, g, 1.4);
     }
   }
 
@@ -1214,6 +1266,11 @@ export function createAudio() {
     tone(t + 0.02, sfxBus, 330, 0.12, {
       type: 'square', peak: 0.05, attack: 0.003, release: 0.1,
       filter: { type: 'lowpass', freq: 900 },
+    });
+    // 第二层更深 sub-boom + 低频短混响尾：撞上去会有「地动」的余震
+    subBoom(t + 0.012, heavyDest(), 90, 22, 0.55, 0.24 * k, 2.6);
+    noise(t + 0.01, heavyDest(), 0.3, {
+      type: 'lowpass', freq: 600, freqTo: 120, peak: 0.1 * k, attack: 0.004, release: 0.26,
     });
   }
 
@@ -1310,6 +1367,11 @@ export function createAudio() {
     noise(t, heavyDest(), 0.12, {
       type: 'lowpass', freq: 1400, freqTo: 300, peak: 0.11, attack: 0.002, release: 0.1,
     });
+    // 第二层 sub-boom：血越少打得越深，配短混响尾
+    subBoom(t + 0.012, heavyDest(), 82, 24, 0.4, 0.15 + (1 - ratio) * 0.05, 2.6);
+    noise(t + 0.01, heavyDest(), 0.18, {
+      type: 'lowpass', freq: 700, freqTo: 140, peak: 0.08, attack: 0.003, release: 0.15,
+    });
     noise(t, sfxBus, 0.09, { type: 'bandpass', freq: 2200, freqTo: 900, q: 2.5, peak: 0.1, attack: 0.002, release: 0.08 });
     tone(t, sfxBus, f, 0.1, {
       type: 'square', peak: 0.045, attack: 0.002, release: 0.08,
@@ -1348,6 +1410,11 @@ export function createAudio() {
     subBoom(t, heavy, 70, 20, 2.8, 0.38, 1.6);
     subBoom(t + 0.05, heavy, 46, 18, 2.4, 0.24, 1.2);
     impactHit(t, { f0: 150, f1: 26, dur: 0.8, peak: 0.24, drive: 2.8, nf: 2600, click: 1400 });
+    // 第三层：超深 sub（55→16Hz）+ 长低频余震，让「Boss 塌掉」有物理重量
+    subBoom(t + 0.1, heavy, 55, 16, 3.6, 0.34, 1.8);
+    noise(t + 0.1, heavy, 3.2, {
+      type: 'lowpass', freq: 900, freqTo: 90, peak: 0.16, attack: 0.12, release: 2.4,
+    });
     gongVoice(t, heavy, mtof(38), 3.6, 0.28);
     gongVoice(t + 0.05, sfxBus, mtof(33), 3.4, 0.14);
     // 胜利号角
@@ -1362,6 +1429,21 @@ export function createAudio() {
     tomDrum(tf, heavy, mtof(38), 0.5, 0.3);
     tomDrum(tf + 0.5, heavy, mtof(45), 0.5, 0.24);
     bellVoice(tf + 0.6, sfxBus, mtof(84), 1.6, 0.07);
+    // 彩虹/钟声上行：马桶粉碎后的「升天」收尾（pentatonic 上行 + 高八度闪烁）
+    const run = [0, 4, 7, 11, 14, 19, 24];
+    const tr0 = tf + 0.75;
+    for (let i = 0; i < run.length; i++) {
+      const tt = tr0 + i * 0.115;
+      bellVoice(tt, sfxBus, mtof(72 + run[i]), 1.5 + i * 0.08, 0.05 - i * 0.003);
+      tone(tt, sfxBus, mtof(48 + run[i]), 0.9, {
+        type: 'triangle', peak: 0.035, attack: 0.01, release: 0.7,
+      });
+      if (i % 2 === 0) {
+        tone(tt, sfxBus, mtof(96 + run[i]), 0.5, {
+          type: 'sine', peak: 0.012, attack: 0.004, release: 0.45,
+        });
+      }
+    }
   }
 
   function finishSfx(ev, t) {

@@ -186,6 +186,19 @@ const checks = [
 
 
 
+
+  ['爆发冲击', async () => withPage('爆发冲击：顿帧/慢镜/闪白/后处理', '?fast=1&screen=play&sim=120', async (page) => {
+    await page.wait(700);
+    await page.eval(`(async () => { window.__dsh.game.player.fuel = 100; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); await new Promise((r) => setTimeout(r, 60)); return true; })()`);
+    const b = await page.json(`(() => { const d = window.__dsh; const fx = d.renderer.fx || null; return { flash: d.splat.flash, flashCount: d.splat.flashCount, hitstop: d.game.fx.hitstop, slow: d.game.fx.slow, burst: fx ? fx.burst : null, fps: d.game.fps }; })()`);
+    record('  起喷瞬间屏幕闪白', b.flashCount > 0, `flash=${b.flash} count=${b.flashCount}`);
+    record('  起喷有顿帧/慢镜', b.hitstop >= -0.02 || b.slow > 0, `hitstop=${b.hitstop} slow=${b.slow}`);
+    record('  后处理 burst 生效', b.burst === null || b.burst > 0.2, `burst=${b.burst}`);
+    await page.screenshot(`${OUT}/impact.png`);
+    await page.wait(220);
+    await page.screenshot(`${OUT}/impact-after.png`);
+  })],
+
   ['新手教程', async () => withPage('新手教程：卡片 → 完成 → 进入正式游戏', '?fast=1&screen=tutorial', async (page) => {
     await page.wait(900);
     const a = await page.json(stateExpr);

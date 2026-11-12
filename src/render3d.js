@@ -1105,6 +1105,157 @@ export function createRenderer(canvas) {
 
   const vfx = createVFX(scene, { quality, camera });
 
+  /* ========================================================================== */
+  /* 后处理：场景 → RenderTarget → 全屏合成（色差/径向模糊/冲击波/调色/暗角/颗粒） */
+  /* ========================================================================== */
+  const fx = { burst: 0, flash: 0, shake: 0, fovKick: 0, kick: 0 };
+  let burstAge = 0;
+  let camKick = 0;
+  let rt = null;
+  let postScene = null;
+  let postCam = null;
+  let postMat = null;
+  const postU = {
+    tDiffuse: { value: null },
+    uTexel: { value: new THREE.Vector2(1 / W, 1 / H) },
+    uAspect: { value: W / H },
+    uTime: { value: 0 },
+    uBurst: { value: 0 },
+    uFlash: { value: 0 },
+    uTaps: { value: quality === 'low' ? 3 : 7 },
+    uAberr: { value: 0.004 },
+    uRadial: { value: 0 },
+    uWave: { value: 0 },
+    uWaveR: { value: 0 },
+    uVignette: { value: 0.32 },
+    uGrain: { value: 0.032 },
+    uTint: { value: new THREE.Color(0x9fe8b0) },
+    uFlashColor: { value: new THREE.Color(0xffffff) },
+  };
+  const _postCol = new THREE.Color();
+  const _flashCol = new THREE.Color();
+
+  const POST_VS = `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+  `;
+  const POST_FS = `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uTexel;
+    uniform float uAspect, uTime, uBurst, uFlash, uAberr, uRadial, uWave, uWaveR, uVignette, uGrain;
+    uniform int uTaps;
+    uniform vec3 uTint, uFlashColor;
+    varying vec2 vUv;
+
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+
+    void main() {
+      vec2 uv = vUv;
+      vec2 c = uv - 0.5;
+      float d = length(c * vec2(uAspect, 1.0));
+
+      // 径向冲击波：环形折射
+      if (uWave > 0.0005) {
+        float ring = exp(-pow((d - uWaveR) * 8.0, 2.0));
+        uv += normalize(c + vec2(1e-5)) * ring * uWave * 0.035;
+      }
+
+      // 色差：RGB 三通道按距中心距离错位
+      float ab = uAberr * (0.35 + uBurst * 1.8) * (0.35 + d);
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + c * ab).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - c * ab).b;
+
+      // 径向 / zoom blur：从屏幕中心向外的 3~7 次拉采样
+      if (uRadial > 0.001) {
+        vec3 zoom = vec3(0.0);
+        for (int i = 0; i < 8; i++) {
+          if (i >= uTaps) break;
+          float t = float(i) / float(uTaps);
+          vec2 suv = (uv - 0.5) * (1.0 - t * uRadial * 0.55) + 0.5;
+          zoom += texture2D(tDiffuse, suv).rgb;
+        }
+        zoom /= float(uTaps);
+        col = mix(col, zoom, clamp(uRadial * 1.8, 0.0, 0.85));
+      }
+
+      // 色彩分级：平时轻微青绿，burst 时提高饱和/对比 + 彩虹色调
+      float lum = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(vec3(lum), col, 1.0 + uBurst * 0.55);
+      col = (col - 0.5) * (1.0 + uBurst * 0.28) + 0.5;
+      vec3 baseTint = vec3(0.92, 1.04, 0.96);
+      vec3 tint = mix(baseTint, uTint, clamp(uBurst * 0.85, 0.0, 1.0));
+      col *= tint;
+
+      // 屏幕闪白：中心轻、边缘重（像被冲击波刷了一整屏）
+      float edge = smoothstep(0.12, 0.72, d);
+      col += uFlashColor * uFlash * (0.22 + edge * 0.85);
+
+      // 暗角 + 胶片颗粒
+      col *= 1.0 - uVignette * smoothstep(0.35, 0.95, d) * (1.0 + uBurst * 0.5);
+      col += (hash(uv * vec2(1920.0, 1080.0) + fract(uTime) * 97.0) - 0.5) * uGrain;
+
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }
+  `;
+
+  function postSize() { return quality === 'low' ? [1280, 720] : [W, H]; }
+
+  function buildPost() {
+    if (rt) { rt.dispose(); rt = null; }
+    const [rw, rh] = postSize();
+    rt = new THREE.WebGLRenderTarget(rw, rh, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    rt.texture.encoding = THREE.sRGBEncoding;
+    postU.tDiffuse.value = rt.texture;
+    postU.uTexel.value.set(1 / rw, 1 / rh);
+    postU.uAspect.value = rw / rh;
+    postU.uTaps.value = quality === 'low' ? 3 : 7;
+    if (!postScene) {
+      postScene = new THREE.Scene();
+      postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const geo = new THREE.PlaneGeometry(2, 2);
+      postMat = new THREE.ShaderMaterial({
+        uniforms: postU, vertexShader: POST_VS, fragmentShader: POST_FS,
+        depthTest: false, depthWrite: false, transparent: false,
+      });
+      postScene.add(new THREE.Mesh(geo, postMat));
+    }
+  }
+  buildPost();
+
+  /** 场景先画进 RenderTarget，再用后处理合成到屏幕 */
+  function renderComposite() {
+    renderer.setRenderTarget(rt);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    postU.uTime.value = time;
+    postU.uBurst.value = fx.burst;
+    postU.uFlash.value = fx.flash;
+    postU.uWave.value = fx.burst > 0.02 ? fx.burst * 0.9 : 0;
+    postU.uWaveR.value = Math.min(1.1, burstAge / 0.34) * 0.75;
+    postU.uAberr.value = (quality === 'low' ? 0.005 : 0.008) * (0.3 + fx.burst * 1.7);
+    postU.uRadial.value = (quality === 'low' ? 0.06 : 0.13) * fx.burst;
+    // burst 时色调 / 闪白颜色按彩虹循环
+    if (fx.burst > 0.01) {
+      _postCol.setHSL((time * 1.7) % 1, 0.9, 0.58);
+      postU.uTint.value.copy(_postCol);
+      _flashCol.setHSL((time * 2.3) % 1, 0.55, 0.9);
+    } else {
+      _postCol.setHex(0x9fe8b0);
+      postU.uTint.value.copy(_postCol);
+      _flashCol.setHex(0xffffff);
+    }
+    postU.uFlashColor.value.copy(_flashCol);
+    renderer.render(postScene, postCam);
+  }
+
   /* ------------------------------- 状态 ------------------------------- */
   let time = 0;
   let themeId = null;
@@ -1966,6 +2117,12 @@ export function createRenderer(canvas) {
     camera.position.x = damp(camera.position.x, tx, lam, dt);
     camera.position.y = damp(camera.position.y, ty, lam, dt);
     camera.position.z = damp(camera.position.z, tz, lam, dt);
+    // 爆发瞬间：镜头后坐再弹回（far 视角幅度更大）
+    if (camKick > 0.001) {
+      const kk = camKick * (1 + m * 0.7);
+      camera.position.z -= kk * 190;
+      camera.position.y += kk * 22;
+    }
 
     const boss = w.boss;
     if (boss && boss.active && !boss.dead && boss.mouth) {
@@ -1993,10 +2150,14 @@ export function createRenderer(canvas) {
       camera.rotation.z += (Math.random() * 2 - 1) * 0.006 * sh;
       shake = Math.max(0, shake - dt * 4.2 * (1 + shake));
     }
+    // 爆发滚转抖动（±3°）+ 冲击波涟漪期的轻微旋转
+    if (fx.burst > 0.02) {
+      camera.rotation.z += Math.sin(time * 73.0) * 0.055 * fx.burst;
+    }
     // FOV：far 更广（64）；喷射再拉伸
     const baseFov = lerp(TUNNEL.FOV, 64, m);
     const sprayFov = p.spraying ? lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m) : 0;
-    const targetFov = baseFov + sprayFov + fovKick;
+    const targetFov = baseFov + sprayFov + fovKick + fx.burst * 3;
     fovKick = Math.max(0, fovKick - dt * 26);
     camera.fov = damp(camera.fov, targetFov, 6, dt);
     camera.updateProjectionMatrix();
@@ -2351,6 +2512,7 @@ export function createRenderer(canvas) {
 
   /* ------------------------------- VFX 驱动 ------------------------------- */
   let sprayAcc = 0;
+  let sprayMiniT = 0;
   function driveVfx(game, dt) {
     const w = game.world;
     const p = w?.player;
@@ -2420,11 +2582,15 @@ export function createRenderer(canvas) {
           overdrive: od,
           color: od ? 0xffd76a : 0xeaffb0,
         });
-        // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏
+        // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏 + 后处理爆发
         const flashCols = [0xc8ffe8, 0xffd8f0, 0xd8f0ff, 0xeaffd8, 0xfff0c8];
-        flash(flashCols[Math.floor(time * 9) % flashCols.length], 0.36);
-        addShake(1.3);
-        fovKick = 12;
+        flash(flashCols[Math.floor(time * 9) % flashCols.length], 0.40);
+        addShake(1.6);
+        fovKick = 4;
+        fx.burst = 1;
+        fx.flash = 1;
+        burstAge = 0;
+        camKick = 1;
         break;
       }
       case 'spray': {
@@ -2446,16 +2612,27 @@ export function createRenderer(canvas) {
         vfx.emit('hit', { x: ev.z ?? 0, y: -(ev.y ?? MIDY), z: ev.x ?? 0 });
         flash(0xff3a2a, 0.32);
         addShake(0.95);
+        fx.burst = Math.max(fx.burst, 0.6);
+        fx.flash = Math.max(fx.flash, 0.6);
+        burstAge = 0;
+        camKick = Math.max(camKick, 0.55);
         break;
       case 'death':
         vfx.emit('death', { x: ev.z ?? 0, y: -(ev.y ?? MIDY), z: ev.x ?? 0 });
         flash(0xff2020, 0.48);
         addShake(1.6);
+        fx.burst = 1;
+        fx.flash = 1;
+        burstAge = 0;
+        camKick = 1;
         break;
       case 'bossHit':
         vfx.emit('bossHit', { x: ev.z ?? 0, y: -(ev.y ?? MIDY), z: ev.x ?? 0 });
         flash(0xffe08a, 0.16);
         addShake(0.4);
+        fx.burst = Math.max(fx.burst, 0.6);
+        fx.flash = Math.max(fx.flash, 0.5);
+        burstAge = 0;
         break;
       case 'bossDown': {
         const m = ev.boss?.mouth || ev.boss || {};
@@ -2498,7 +2675,8 @@ export function createRenderer(canvas) {
       glowGeo.setDrawRange(0, 0);
     }
     titleX = 900;
-    shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0;
+    shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0; sprayMiniT = 0;
+    fx.burst = 0; fx.flash = 0; fx.kick = 0; burstAge = 0; camKick = 0;
     camMode = game?.settings?.camera === 'far' ? 1 : 0;
     camModeTarget = camMode;
     wasAboveWater = false;
@@ -2531,6 +2709,11 @@ export function createRenderer(canvas) {
     if (!dt || dt <= 0) dt = 1 / 60;
     time += dt;
     if (game.quality && game.quality !== quality) applyQuality(game.quality);
+    // 爆发参数衰减：burst ~0.35s，flash ~0.08s
+    fx.burst = Math.max(0, fx.burst - dt / 0.35);
+    fx.flash = Math.max(0, fx.flash - dt / 0.08);
+    burstAge += dt;
+    camKick = Math.max(0, camKick - dt * 3.4);
     const w = game.world;
     const custom = game.scene === 'customize';
     // 自定义外观：settings 变化 → 重建玩家模型（颜色类）；泳姿变化走动画层过渡
@@ -2565,7 +2748,10 @@ export function createRenderer(canvas) {
     vfx.update(dt);
     updateScreenFx(game, dt);
     game.project = project;
-    renderer.render(scene, camera);
+    fx.shake = shake;
+    fx.fovKick = fovKick;
+    fx.kick = camKick;
+    renderComposite();
   }
 
   function applyQuality(q) {
@@ -2573,6 +2759,7 @@ export function createRenderer(canvas) {
     renderer.setPixelRatio(quality === 'low' ? 0.8 : 1);
     renderer.setSize(W, H, false);
     vfx.setQuality(quality);
+    buildPost();
     if (themeRoot) buildTheme(gameRef?.level || { theme: themeId, length: 26000 });
   }
 
@@ -2580,6 +2767,7 @@ export function createRenderer(canvas) {
   function resize() {
     renderer.setPixelRatio(quality === 'low' ? 0.8 : 1);
     renderer.setSize(W, H, false);
+    buildPost();
   }
 
   // 初始：标题页也有一整个世界
@@ -2592,6 +2780,7 @@ export function createRenderer(canvas) {
     draw, handleEvent, reset, setQuality, resize, project,
     get quality() { return quality; },
     get camMode() { return camMode; },
+    fx,
     get surfaceRoot() { return surfaceRoot; },
   };
 }

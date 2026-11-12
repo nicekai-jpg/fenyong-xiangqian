@@ -144,6 +144,22 @@ export function createVFX(scene, opts) -> {
 
 ---
 
+## 4.0 打击感（juice stack，喷屎爆发时）
+
+```
+sprayStart 事件
+   ├─ main.js       hit-stop 65ms（sim 暂停，画面继续）
+   ├─ main.js       慢镜 150ms（sim 时间 ×0.38）
+   ├─ splat.js      整屏彩色闪白 + 大污渍/溅点 + HUD screen-kick
+   ├─ render3d.js   fx.burst=1 → 色差 / zoom blur / 径向涟漪 / 彩色分级；
+   │                相机后坐 + roll ±3° + FOV 60→79；150 碎块（拉伸）+ 64 朝镜头液滴 + 彩色冲击波
+   ├─ vfx3d.js      glitter / 气泡 / 持续喷射每 0.1s 小爆发
+   └─ audio.js      爆炸核 + 慢镜下坠 + 顿帧解冻音
+```
+- `renderer.fx = { burst, flash, shake, fovKick, kick }`（burst 0.35s、flash 0.08s 衰减）。
+- `game.fx = { hitstop, slow }`；`splat.flash/flashCount` 供测试。
+- 低画质：后处理降采样 + 粒子减半，但顿帧/慢镜/闪白/冲击波保留。
+
 ## 4.1 屏幕脏污层（src/splat.js）
 
 「屎喷到镜头上」的 2D 覆盖层：`<canvas id="splat">` 在 WebGL 之上、UI 之下。

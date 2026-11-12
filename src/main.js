@@ -63,6 +63,7 @@ const game = {
   result: null,
   dead: false,
   muted: false,
+  fx: { hitstop: 0, slow: 0 },
   campaign: { cleared: [], totalScore: 0 },
   settings: loadSettings(),
   quality: params.get('quality') || 'high',
@@ -324,6 +325,17 @@ function flushEvents() {
       renderer.handleEvent?.(ev);
       ui.handleEvent?.(ev);
       splat.event(ev, game);
+      if (game.scene === 'play') {
+        if (ev.type === 'sprayStart') {
+          game.fx.hitstop = 0.065;
+          game.fx.slow = 0.15;
+          // HUD 也跟着震一下（DOM 层位移，和 3D 相机震动叠加）
+          uiRoot.classList.remove('screen-kick');
+          void uiRoot.offsetWidth;
+          uiRoot.classList.add('screen-kick');
+        }
+        else if (ev.type === 'hurt' || ev.type === 'bossHit') { game.fx.hitstop = 0.04; }
+      }
       if (ev.type === 'spray') {
         // 喷射升数由 sim 统计（game.stats.sprayLiters），这里不要重复累加
       } else if (ev.type === 'combo') {
@@ -471,10 +483,18 @@ function frame(now) {
     case 'bossDown':
       if (game.sceneT > 2.9) setScene('results');
       break;
-    case 'play':
-      stepSim(dt);
-      if (game.tutorial) updateTutorial(dt);
+    case 'play': {
+      const fx = game.fx;
+      if (fx.hitstop > 0) {
+        fx.hitstop -= dt; // 顿帧：sim 不动，但画面继续渲染（粒子和后处理继续动）
+      } else {
+        let scale = 1;
+        if (fx.slow > 0) { fx.slow -= dt; scale = 0.38; }
+        stepSim(dt * scale);
+        if (game.tutorial) updateTutorial(dt * scale);
+      }
       break;
+    }
     default:
       break;
   }
@@ -604,7 +624,7 @@ function writeStatus(dt) {
   statusT = 0.1;
   try {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
-      settings: game.settings, splats: splat.count,
+      settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
       oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
