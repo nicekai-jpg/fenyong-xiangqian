@@ -207,6 +207,26 @@ function texFlow(id) {
   return TEX[key];
 }
 
+/* ---------------------------- 打码马赛克贴图（64） ---------------------------- */
+function texMosaic() {
+  if (TEX.mosaic) return TEX.mosaic;
+  TEX.mosaic = canvasTex(64, 64, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const cols = ['#111111', '#2a2a2a', '#3a3a3a', '#0a0a0a', '#454545'];
+    const n = 6, cw = w / n, ch = h / n;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        g.fillStyle = cols[(x * 3 + y * 5 + ((x * y) % 3)) % cols.length];
+        g.fillRect(x * cw + 1, y * ch + 1, cw - 2, ch - 2);
+      }
+    }
+    // 两个彩色像素，增加「像素马赛克」喜剧感
+    g.fillStyle = '#ff5a3c'; g.fillRect(cw + 2, ch * 2 + 2, cw - 5, ch - 5);
+    g.fillStyle = '#6ff3ff'; g.fillRect(cw * 4 + 2, ch * 4 + 2, cw - 5, ch - 5);
+  }, { clampS: true, clampT: true });
+  return TEX.mosaic;
+}
+
 /* ---------------------------- 水面程序化贴图（≤256） ---------------------------- */
 function texWaterBase(id) {
   const key = 'wb' + id;
@@ -436,12 +456,9 @@ function createSwimmer(opts = {}) {
   const body = new THREE.Group();
   root.add(body);
 
-  // 静态上半身：胯/泳裤/屁股/肩/脖/头/泳帽/泳镜带
+  // 静态上半身：胯/肩/脖/头/泳帽/泳镜带（泳裤拆成独立 mesh 方便磨损/消失）
   const kit = createKit();
   kit.add(geoCapsule(19, 16, 4, 9), M(0, 0, 1, Math.PI / 2, 0, 0, 1.16, 1, 0.9), SKIN2);
-  kit.add(geoCapsule(21, 20, 4, 9), M(0, 0, 4, Math.PI / 2, 0, 0, 1.14, 1, 0.96), brief);
-  kit.add(geoSph(), M(-11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
-  kit.add(geoSph(), M(11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
   kit.add(geoSph(), M(-26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN); // 肩头
   kit.add(geoSph(), M(26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN);
   kit.add(geoCapsule(9, 10, 3, 8), M(0, 3, 76, Math.PI / 2, 0, 0), SKIN2);
@@ -459,6 +476,43 @@ function createSwimmer(opts = {}) {
   kit.add(geoSph(), M(4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
   const upper = kit.build(bodyMat);
   body.add(upper);
+
+  /* ---------------- 泳裤：独立 mesh + 破洞毛边 + 打码块 ---------------- */
+  const briefKit = createKit();
+  briefKit.add(geoCapsule(21, 20, 4, 9), M(0, 0, 4, Math.PI / 2, 0, 0, 1.14, 1, 0.96), brief);
+  briefKit.add(geoSph(), M(-11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
+  briefKit.add(geoSph(), M(11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
+  const briefMesh = briefKit.build(bodyMat);
+  body.add(briefMesh);
+  // 破洞（深色洞 + 毛边尖刺）：合并成 1 个 mesh，按 wear 用 drawRange 逐个出现
+  const tornKit = createKit();
+  const holeCums = [];
+  // 洞尽量开在背面/侧面（第三人称镜头看得到），带毛边尖刺
+  const holeDefs = [
+    [-14, 8, -22, 0.3, 0.1], [12, -6, -23, -0.3, 0.1], [0, 15, -19, 0, 0.4],
+    [-6, -14, -21, 0, -0.4], [18, 13, -12, -0.5, 0.2], [-19, -9, -11, 0.5, 0.2],
+    [4, 4, -25, 0.1, 0.2], [-2, 18, -10, 0.2, 0.5],
+  ];
+  for (let i = 0; i < holeDefs.length; i++) {
+    const h = holeDefs[i];
+    const hx = h[0], hy = h[1], hz = h[2], ex = h[3], ey = h[4];
+    tornKit.add(geoSph(), M(hx, hy, hz, ex, ey, 0, 6.8, 5.6, 2.6), 0x080603);
+    tornKit.add(geoCone(), M(hx + 4.5, hy + 1.5, hz + 0.6, 0, 0, -1.1, 1.1, 4.2, 1.1), 0x2a2214);
+    tornKit.add(geoCone(), M(hx - 4, hy - 2.5, hz + 0.6, 1.4, 0, 1.1, 1.2, 4.6, 1.2), 0x231c10);
+    tornKit.add(geoCone(), M(hx + 1, hy - 5, hz + 0.5, 1.9, 0, 0.2, 1.0, 3.8, 1.0), 0x1c160c);
+    holeCums.push(tornKit.vertices);
+  }
+  const tornMesh = tornKit.build(bodyMat);
+  tornMesh.visible = false;
+  tornMesh.frustumCulled = false;
+  body.add(tornMesh);
+  // 打码块：像素马赛克 sprite（始终朝向镜头，喜剧感，不做色情）
+  const censorMat = new THREE.SpriteMaterial({ map: texMosaic(), transparent: true, opacity: 0.97, depthWrite: false });
+  const censor = new THREE.Sprite(censorMat);
+  censor.scale.set(54, 42, 1);
+  censor.position.set(0, 0, -26);
+  censor.visible = false;
+  body.add(censor);
 
   // 躯干（bulk 缩放用独立 mesh）
   const torso = new THREE.Mesh(withColor(geoCapsule(18, 58, 4, 10), SKIN), bodyMat);
@@ -761,6 +815,26 @@ function createSwimmer(opts = {}) {
     belly.visible = b > 0.04;
     belly.scale.set(1.0 * (1 + 0.75 * b), 0.7 * (1 + 0.5 * b), 1.05 * (1 + 0.6 * b));
     root.scale.setScalar((opts.scale ?? 2.9) * (1 + b * 0.12));
+    // ---- 裤衩磨损：破洞逐个数出现 → 全烂打码 ----
+    const wear = clamp01(st.briefWear ?? 0);
+    const briefLost = !!st.briefLost || wear >= 0.999;
+    if (briefMesh) briefMesh.visible = !briefLost;
+    if (tornMesh) {
+      if (briefLost || wear <= 0.02) {
+        if (tornMesh.visible) tornMesh.visible = false;
+      } else {
+        const hn = Math.max(1, Math.round(wear * holeCums.length));
+        tornMesh.visible = true;
+        tornMesh.geometry.setDrawRange(0, holeCums[Math.min(holeCums.length, hn) - 1]);
+      }
+    }
+    censor.visible = briefLost;
+    if (briefLost) {
+      censor.position.z = -26 - Math.sin(t * 6) * 2;
+      censorMat.rotation = Math.sin(t * 3.2) * 0.08;
+      censor.scale.set(52 + Math.sin(t * 9) * 4, 40 + Math.sin(t * 7) * 3, 1);
+    }
+
     // 沾屎：污渍贴片逐片出现（drawRange），整体透明度随脏度
     const grime = clamp01(st.grime ?? 0);
     for (let i = 0; i < grimeMeshes.length; i++) {
@@ -802,7 +876,7 @@ function createSwimmer(opts = {}) {
 
   return {
     group: root,
-    parts: { body, torso, belly, armL, armR, legL, legR, aura, jetGlow, nozzle, auraMat, jetGlowMat },
+    parts: { body, torso, belly, armL, armR, legL, legR, aura, jetGlow, nozzle, auraMat, jetGlowMat, briefMesh, tornMesh, censor },
     update,
     get stroke() { return curStroke; },
   };
@@ -2372,6 +2446,8 @@ export function createRenderer(canvas) {
       grime,
       poopActive: (p.poopT ?? 0) > 0.2 && p.poopTint != null,
       poopTint: p.poopTint,
+      briefWear: clamp01(p.briefWear ?? 0),
+      briefLost: !!p.briefLost,
       dt,
     });
 
@@ -2742,6 +2818,17 @@ export function createRenderer(canvas) {
   }
 
   /* ------------------------------- 事件处理 ------------------------------- */
+  /** 裤衩撕裂/爆掉：在胯部喷一把碎布片 */
+  function spawnBriefScraps(k) {
+    const p = gameRef?.world?.player;
+    if (!p) return;
+    const n = k >= 0.9 ? (quality === 'low' ? 18 : 36) : (quality === 'low' ? 8 : 16);
+    vfx.emit('cloths', {
+      x: p.z ?? 0, y: -(p.y ?? MIDY) + 10, z: (p.x ?? 0) - 40,
+      n, color: gameSettings.brief ?? 0xff5a1e,
+    });
+  }
+
   function handleEvent(ev) {
     if (!ev || !ev.type) return;
     switch (ev.type) {
@@ -2783,6 +2870,15 @@ export function createRenderer(canvas) {
         });
         break;
       }
+      case 'briefTear':
+        spawnBriefScraps(ev.wear ?? 0.5);
+        addShake(0.12);
+        break;
+      case 'briefLost':
+        spawnBriefScraps(1);
+        fx.flash = Math.max(fx.flash, 0.22);
+        addShake(0.4);
+        break;
       case 'sprayEnd':
         player.parts.nozzle.getWorldPosition(tmpV);
         vfx.emit('sprayEnd', { x: tmpV.x, y: tmpV.y, z: tmpV.z });

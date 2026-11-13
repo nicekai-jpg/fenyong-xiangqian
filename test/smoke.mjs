@@ -25,7 +25,7 @@ function makeGame(levelIndex) {
 const KNOWN_EVENTS = new Set(['eat', 'combo', 'spray', 'sprayStart', 'sprayEnd', 'hurt', 'death',
   'rivalSpray', 'rivalEat', 'rivalFinish', 'bossIntro', 'bossPhase', 'bossHit', 'bossDrop',
   'toiletJet', 'bossDown', 'finish', 'flavor', 'breath',
-  'itemGet', 'itemUse', 'itemWipe', 'shieldBlock']);
+  'itemGet', 'itemUse', 'itemWipe', 'shieldBlock', 'briefTear', 'briefLost']);
 
 /** 3D 笨 bot：横向/纵向追最近的食物，粪能够就喷 */
 function botInput(game, spray = true) {
@@ -259,6 +259,34 @@ test('道具：吃特殊食物会掉道具，使用后生效（火箭/磁铁/护
   run(game, 0.05);
   assert.ok(!f.eaten, '磁铁测试食物被提前吃掉');
   assert.ok(f.x < fx0 - 2, `磁铁没吸食物: ${fx0} -> ${f.x}`);
+});
+
+test('裤衩子磨损：喷久了会破、会喷飞，结算带数据', () => {
+  const game = makeGame(0);
+  const p = game.world.player;
+  p.briefWear = 0.49;
+  p.fuel = PHYS.FUEL_MAX;
+  let tear = false, lost = false;
+  for (let i = 0; i < 60 * 14; i++) {
+    updateSim(game, { axisX: 0, axisY: 0, spray: true }, DT);
+    p.fuel = PHYS.FUEL_MAX;
+    for (const ev of game.events) {
+      if (ev.type === 'briefTear') tear = true;
+      if (ev.type === 'briefLost') lost = true;
+    }
+    game.events.length = 0;
+    if (p.briefLost) break;
+  }
+  assert.ok(p.briefWear > 0.5, `磨损没涨: ${p.briefWear}`);
+  assert.ok(tear, '没发 briefTear 事件');
+  assert.ok(p.briefLost || p.briefWear >= 1, '喷久了裤衩子没破完');
+  assert.ok(lost, '没发 briefLost 事件');
+  // 结算带裤衩子数据
+  p.x = game.world.finishX + 10;
+  updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+  assert.ok(game.result, '没有结算');
+  assert.ok(game.result.stats.brief && game.result.stats.brief.wear >= 0.9, '结算没带裤衩子数据');
+  assert.ok(game.result.stats.brief.lost, '结算裤衩子已喷飞标记丢了');
 });
 
 test('对手 AI 会向前游并吃食（10 秒推进 > 900px）', () => {

@@ -1660,6 +1660,39 @@ html, body {
 .item-name { font-size: calc(var(--u) * 12); color: rgba(244, 239, 227, .78); letter-spacing: .06em; }
 .item-slot.has .item-name { color: var(--item-color, #ffd76a); }
 
+/* ======================================================= BRIEF REPORT */
+.brief-report {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: calc(var(--u) * 20);
+  align-items: center;
+  margin: calc(var(--u) * 14) 0;
+  padding: calc(var(--u) * 14) calc(var(--u) * 18);
+  background: linear-gradient(100deg, rgba(4, 10, 8, .82), rgba(10, 18, 12, .6));
+  border: 1px solid rgba(255, 215, 106, .22);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+.brief-thumb {
+  position: relative;
+  width: calc(var(--u) * 96);
+  height: calc(var(--u) * 96);
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, .04);
+  border: 1px dashed rgba(255, 215, 106, .35);
+}
+.brief-emoji { font-size: calc(var(--u) * 44); filter: sepia(1) saturate(1.4); }
+.brief-pct { position: absolute; bottom: calc(var(--u) * 4); right: calc(var(--u) * 6); font-size: calc(var(--u) * 11); color: rgba(255, 215, 106, .85); }
+.brief-kicker { font-size: calc(var(--u) * 9); letter-spacing: .3em; color: rgba(255, 215, 106, .55); }
+.brief-title { margin-top: calc(var(--u) * 4); font-family: var(--font-display, serif); font-size: calc(var(--u) * 26); letter-spacing: .1em; color: #fff3cf; }
+.brief-desc { margin-top: calc(var(--u) * 2); font-size: calc(var(--u) * 12); color: rgba(244, 239, 227, .55); }
+.brief-bar { margin-top: calc(var(--u) * 8); height: calc(var(--u) * 6); background: rgba(255, 255, 255, .08); }
+.brief-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff5a4d, #ffd76a, #b7ff6a); }
+.brief-meta { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 10); letter-spacing: .14em; color: rgba(244, 239, 227, .4); }
+.brief-report.lost { border-color: rgba(255, 90, 77, .6); }
+.brief-report.lost .brief-title { color: #ff8b7a; }
+.brief-report.lost .brief-emoji { filter: grayscale(1) brightness(.7); }
+
 </style>
 </head>
 <body>
@@ -3079,6 +3112,35 @@ function createVFX(scene, opts = {}) {
         emitUndigested(x, y, z, o);
         break;
 
+      case 'cloths': {
+        // 碎布片：裤衩撕裂/爆掉时喷出的小布片 + 纤维
+        const n = Math.round((o.n ?? 24) * (quality === 'low' ? 0.5 : 1));
+        _mixA.set(o.color ?? 0xff5a1e);
+        const base = [_mixA.r, _mixA.g, _mixA.b];
+        for (let i = 0; i < n; i++) {
+          const a = rand(0, 6.283), e = rand(-0.4, 1);
+          const col = Math.random() < 0.35
+            ? [0.12, 0.10, 0.06]
+            : mixArr(base, [0.14, 0.12, 0.07], 0.15 + Math.random() * 0.4);
+          spawnChunk({
+            x: x + rand(-26, 26), y: y + rand(-20, 20), z: z + rand(-16, 16),
+            vx: Math.cos(a) * rand(40, 340), vy: rand(20, 280) + e * 80, vz: -rand(40, 480),
+            life: rand(0.9, 1.7), size: rand(6, 16),
+            stretch: rand(1.1, 1.9), thin: 0.13,
+            grav: 300, color: col,
+          });
+        }
+        for (let i = 0; i < (quality === 'low' ? 4 : 10); i++) {
+          spawn({
+            x: x + rand(-20, 20), y: y + rand(-16, 16), z: z + rand(-12, 12),
+            vx: rand(-90, 90), vy: rand(-40, 120), vz: -rand(60, 300),
+            life: rand(0.5, 1.0), s0: rand(2, 5), s1: rand(1, 3),
+            color: base, drag: 1.6, grav: 60, alpha: 0.9,
+          });
+        }
+        break;
+      }
+
       case 'shock':
         emitRing({ x, y, z, radius: o.radius ?? 260, life: o.life ?? 0.5, color: o.color ?? 0x6ff3ff, alpha: 0.85 });
         break;
@@ -3583,6 +3645,26 @@ function texFlow(id) {
   return TEX[key];
 }
 
+/* ---------------------------- 打码马赛克贴图（64） ---------------------------- */
+function texMosaic() {
+  if (TEX.mosaic) return TEX.mosaic;
+  TEX.mosaic = canvasTex(64, 64, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const cols = ['#111111', '#2a2a2a', '#3a3a3a', '#0a0a0a', '#454545'];
+    const n = 6, cw = w / n, ch = h / n;
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        g.fillStyle = cols[(x * 3 + y * 5 + ((x * y) % 3)) % cols.length];
+        g.fillRect(x * cw + 1, y * ch + 1, cw - 2, ch - 2);
+      }
+    }
+    // 两个彩色像素，增加「像素马赛克」喜剧感
+    g.fillStyle = '#ff5a3c'; g.fillRect(cw + 2, ch * 2 + 2, cw - 5, ch - 5);
+    g.fillStyle = '#6ff3ff'; g.fillRect(cw * 4 + 2, ch * 4 + 2, cw - 5, ch - 5);
+  }, { clampS: true, clampT: true });
+  return TEX.mosaic;
+}
+
 /* ---------------------------- 水面程序化贴图（≤256） ---------------------------- */
 function texWaterBase(id) {
   const key = 'wb' + id;
@@ -3812,12 +3894,9 @@ function createSwimmer(opts = {}) {
   const body = new THREE.Group();
   root.add(body);
 
-  // 静态上半身：胯/泳裤/屁股/肩/脖/头/泳帽/泳镜带
+  // 静态上半身：胯/肩/脖/头/泳帽/泳镜带（泳裤拆成独立 mesh 方便磨损/消失）
   const kit = createKit();
   kit.add(geoCapsule(19, 16, 4, 9), M(0, 0, 1, Math.PI / 2, 0, 0, 1.16, 1, 0.9), SKIN2);
-  kit.add(geoCapsule(21, 20, 4, 9), M(0, 0, 4, Math.PI / 2, 0, 0, 1.14, 1, 0.96), brief);
-  kit.add(geoSph(), M(-11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
-  kit.add(geoSph(), M(11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
   kit.add(geoSph(), M(-26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN); // 肩头
   kit.add(geoSph(), M(26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN);
   kit.add(geoCapsule(9, 10, 3, 8), M(0, 3, 76, Math.PI / 2, 0, 0), SKIN2);
@@ -3835,6 +3914,43 @@ function createSwimmer(opts = {}) {
   kit.add(geoSph(), M(4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
   const upper = kit.build(bodyMat);
   body.add(upper);
+
+  /* ---------------- 泳裤：独立 mesh + 破洞毛边 + 打码块 ---------------- */
+  const briefKit = createKit();
+  briefKit.add(geoCapsule(21, 20, 4, 9), M(0, 0, 4, Math.PI / 2, 0, 0, 1.14, 1, 0.96), brief);
+  briefKit.add(geoSph(), M(-11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
+  briefKit.add(geoSph(), M(11, 2, -13, 0, 0, 0, 0.85, 0.9, 0.8), brief);
+  const briefMesh = briefKit.build(bodyMat);
+  body.add(briefMesh);
+  // 破洞（深色洞 + 毛边尖刺）：合并成 1 个 mesh，按 wear 用 drawRange 逐个出现
+  const tornKit = createKit();
+  const holeCums = [];
+  // 洞尽量开在背面/侧面（第三人称镜头看得到），带毛边尖刺
+  const holeDefs = [
+    [-14, 8, -22, 0.3, 0.1], [12, -6, -23, -0.3, 0.1], [0, 15, -19, 0, 0.4],
+    [-6, -14, -21, 0, -0.4], [18, 13, -12, -0.5, 0.2], [-19, -9, -11, 0.5, 0.2],
+    [4, 4, -25, 0.1, 0.2], [-2, 18, -10, 0.2, 0.5],
+  ];
+  for (let i = 0; i < holeDefs.length; i++) {
+    const h = holeDefs[i];
+    const hx = h[0], hy = h[1], hz = h[2], ex = h[3], ey = h[4];
+    tornKit.add(geoSph(), M(hx, hy, hz, ex, ey, 0, 6.8, 5.6, 2.6), 0x080603);
+    tornKit.add(geoCone(), M(hx + 4.5, hy + 1.5, hz + 0.6, 0, 0, -1.1, 1.1, 4.2, 1.1), 0x2a2214);
+    tornKit.add(geoCone(), M(hx - 4, hy - 2.5, hz + 0.6, 1.4, 0, 1.1, 1.2, 4.6, 1.2), 0x231c10);
+    tornKit.add(geoCone(), M(hx + 1, hy - 5, hz + 0.5, 1.9, 0, 0.2, 1.0, 3.8, 1.0), 0x1c160c);
+    holeCums.push(tornKit.vertices);
+  }
+  const tornMesh = tornKit.build(bodyMat);
+  tornMesh.visible = false;
+  tornMesh.frustumCulled = false;
+  body.add(tornMesh);
+  // 打码块：像素马赛克 sprite（始终朝向镜头，喜剧感，不做色情）
+  const censorMat = new THREE.SpriteMaterial({ map: texMosaic(), transparent: true, opacity: 0.97, depthWrite: false });
+  const censor = new THREE.Sprite(censorMat);
+  censor.scale.set(54, 42, 1);
+  censor.position.set(0, 0, -26);
+  censor.visible = false;
+  body.add(censor);
 
   // 躯干（bulk 缩放用独立 mesh）
   const torso = new THREE.Mesh(withColor(geoCapsule(18, 58, 4, 10), SKIN), bodyMat);
@@ -4137,6 +4253,26 @@ function createSwimmer(opts = {}) {
     belly.visible = b > 0.04;
     belly.scale.set(1.0 * (1 + 0.75 * b), 0.7 * (1 + 0.5 * b), 1.05 * (1 + 0.6 * b));
     root.scale.setScalar((opts.scale ?? 2.9) * (1 + b * 0.12));
+    // ---- 裤衩磨损：破洞逐个数出现 → 全烂打码 ----
+    const wear = clamp01(st.briefWear ?? 0);
+    const briefLost = !!st.briefLost || wear >= 0.999;
+    if (briefMesh) briefMesh.visible = !briefLost;
+    if (tornMesh) {
+      if (briefLost || wear <= 0.02) {
+        if (tornMesh.visible) tornMesh.visible = false;
+      } else {
+        const hn = Math.max(1, Math.round(wear * holeCums.length));
+        tornMesh.visible = true;
+        tornMesh.geometry.setDrawRange(0, holeCums[Math.min(holeCums.length, hn) - 1]);
+      }
+    }
+    censor.visible = briefLost;
+    if (briefLost) {
+      censor.position.z = -26 - Math.sin(t * 6) * 2;
+      censorMat.rotation = Math.sin(t * 3.2) * 0.08;
+      censor.scale.set(52 + Math.sin(t * 9) * 4, 40 + Math.sin(t * 7) * 3, 1);
+    }
+
     // 沾屎：污渍贴片逐片出现（drawRange），整体透明度随脏度
     const grime = clamp01(st.grime ?? 0);
     for (let i = 0; i < grimeMeshes.length; i++) {
@@ -4178,7 +4314,7 @@ function createSwimmer(opts = {}) {
 
   return {
     group: root,
-    parts: { body, torso, belly, armL, armR, legL, legR, aura, jetGlow, nozzle, auraMat, jetGlowMat },
+    parts: { body, torso, belly, armL, armR, legL, legR, aura, jetGlow, nozzle, auraMat, jetGlowMat, briefMesh, tornMesh, censor },
     update,
     get stroke() { return curStroke; },
   };
@@ -5748,6 +5884,8 @@ function createRenderer(canvas) {
       grime,
       poopActive: (p.poopT ?? 0) > 0.2 && p.poopTint != null,
       poopTint: p.poopTint,
+      briefWear: clamp01(p.briefWear ?? 0),
+      briefLost: !!p.briefLost,
       dt,
     });
 
@@ -6118,6 +6256,17 @@ function createRenderer(canvas) {
   }
 
   /* ------------------------------- 事件处理 ------------------------------- */
+  /** 裤衩撕裂/爆掉：在胯部喷一把碎布片 */
+  function spawnBriefScraps(k) {
+    const p = gameRef?.world?.player;
+    if (!p) return;
+    const n = k >= 0.9 ? (quality === 'low' ? 18 : 36) : (quality === 'low' ? 8 : 16);
+    vfx.emit('cloths', {
+      x: p.z ?? 0, y: -(p.y ?? MIDY) + 10, z: (p.x ?? 0) - 40,
+      n, color: gameSettings.brief ?? 0xff5a1e,
+    });
+  }
+
   function handleEvent(ev) {
     if (!ev || !ev.type) return;
     switch (ev.type) {
@@ -6159,6 +6308,15 @@ function createRenderer(canvas) {
         });
         break;
       }
+      case 'briefTear':
+        spawnBriefScraps(ev.wear ?? 0.5);
+        addShake(0.12);
+        break;
+      case 'briefLost':
+        spawnBriefScraps(1);
+        fx.flash = Math.max(fx.flash, 0.22);
+        addShake(0.4);
+        break;
       case 'sprayEnd':
         player.parts.nozzle.getWorldPosition(tmpV);
         vfx.emit('sprayEnd', { x: tmpV.x, y: tmpV.y, z: tmpV.z });
@@ -8834,6 +8992,9 @@ function createWorld(level) {
     overdrive: 0,
     hitFlash: 0,
     lastHitSrc: null,
+    briefWear: 0,
+    briefLost: false,
+    briefTear: 0,
     items: [],
     rocketT: 0,
     magnetT: 0,
@@ -9169,6 +9330,19 @@ function updatePlayer(game, input, dt) {
   if (p.poopT > 0) {
     p.poopT = Math.max(0, p.poopT - dt);
     if (p.poopT === 0) { p.poopTint = null; p.poopTint2 = null; p.poopThin = 0; }
+  }
+  // 裤衩子磨损：喷得越久、体型越大，裤衩子越快被喷烂
+  if (p.spraying) {
+    const rate = 0.045 + (p.bulk || 0) * 0.05;
+    const before = p.briefWear ?? 0;
+    p.briefWear = Math.min(1, before + rate * dt);
+    if (before < 0.5 && p.briefWear >= 0.5) game.events.push({ type: 'briefTear', stage: 1, x: p.x, y: p.y, z: p.z });
+    else if (before < 0.8 && p.briefWear >= 0.8) game.events.push({ type: 'briefTear', stage: 2, x: p.x, y: p.y, z: p.z });
+    if (p.briefWear >= 1 && !p.briefLost) {
+      p.briefLost = true;
+      game.events.push({ type: 'briefLost', x: p.x, y: p.y, z: p.z });
+    }
+    game.stats.briefWear = Math.max(game.stats.briefWear ?? 0, p.briefWear);
   }
   // 道具计时
   p.rocketT = Math.max(0, (p.rocketT ?? 0) - dt);
@@ -10095,6 +10269,11 @@ function finishRun(game, cause) {
       maxCombo: game.stats.maxCombo ?? 0,
       hits: game.stats.hits ?? 0,
       foodsByType: game.stats.foodsByType ?? {},
+      brief: {
+        wear: +(w.player.briefWear ?? 0).toFixed(3),
+        lost: !!w.player.briefLost,
+        liters: Math.round(game.stats.sprayLiters ?? 0),
+      },
     },
   };
   game.events.push({ type: 'finish', result: game.result });
@@ -10135,6 +10314,7 @@ function sanitize(game) {
   p.rocketT = clamp(p.rocketT ?? 0, 0, 10);
   p.magnetT = clamp(p.magnetT ?? 0, 0, 10);
   p.shieldT = clamp(p.shieldT ?? 0, 0, 10);
+  p.briefWear = clamp(p.briefWear ?? 0, 0, 1);
   p.x = Math.max(120, p.x);
   p.y = clamp(p.y, b.top + p.r, b.bottom - p.r);
   p.z = clamp(p.z, b.zMin + p.r, b.zMax - p.r);
@@ -10881,6 +11061,26 @@ function createUI(root, handlers = {}) {
       ? r.ranking
       : [{ rank: 1, name: '你', isPlayer: true, timeText: formatTime(time), eaten: stats.eaten ?? 0, color: PALETTE.gold }];
 
+    // —— 裤衩子报告 ——
+    const brief = stats.brief ?? { wear: 0, lost: false, liters: stats.sprayedLiters ?? 0 };
+    const wear = clamp(Number(brief.wear) || 0, 0, 1);
+    const briefPct = Math.round((1 - wear) * 100);
+    let briefTitle = '完好无损';
+    let briefDesc = '干净得像刚买的，你确定这局喷过？';
+    if (brief.lost || wear >= 0.999) {
+      briefTitle = '裤衩子已喷飞';
+      briefDesc = '裤衩子壮烈牺牲，镜头已自动打码。';
+    } else if (wear >= 0.8) {
+      briefTitle = '破了大洞';
+      briefDesc = '再喷一下就要见光了，建议下局换条新的。';
+    } else if (wear >= 0.5) {
+      briefTitle = '起球开线';
+      briefDesc = '缝线崩了，游起来直漏风。';
+    } else if (wear >= 0.15) {
+      briefTitle = '略有污渍';
+      briefDesc = '裤衩子沾了点，还能穿，就是味儿有点冲。';
+    }
+
     screen.style.setProperty('--accent', rating.color || PALETTE.gold);
     screen.innerHTML = `
       <div class="results-screen">
@@ -10925,6 +11125,20 @@ function createUI(root, handlers = {}) {
               ${statCell('吃到 EATEN', (stats.eaten ?? 0) + ' 份')}
               ${statCell('喷射 SPRAYED', (stats.sprayedLiters ?? 0) + ' 升')}
               ${statCell('最高连击 COMBO', '×' + (stats.maxCombo ?? 0))}
+            </div>
+          </div>
+
+          <div class="brief-report ${brief.lost ? 'lost' : ''}">
+            <div class="brief-thumb">
+              <span class="brief-emoji">🩲</span>
+              <span class="brief-pct mono">${briefPct}%</span>
+            </div>
+            <div class="brief-copy">
+              <div class="brief-kicker mono">TRUNKS REPORT · 裤衩子报告</div>
+              <div class="brief-title">${esc(briefTitle)}</div>
+              <div class="brief-desc">${esc(briefDesc)}</div>
+              <div class="brief-bar"><i style="width:${briefPct}%"></i></div>
+              <div class="brief-meta mono">本局喷射 ${formatNum(brief.liters ?? 0)} 升 · 完整度 ${briefPct}%</div>
             </div>
           </div>
 

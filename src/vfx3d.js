@@ -871,6 +871,35 @@ export function createVFX(scene, opts = {}) {
         emitUndigested(x, y, z, o);
         break;
 
+      case 'cloths': {
+        // 碎布片：裤衩撕裂/爆掉时喷出的小布片 + 纤维
+        const n = Math.round((o.n ?? 24) * (quality === 'low' ? 0.5 : 1));
+        _mixA.set(o.color ?? 0xff5a1e);
+        const base = [_mixA.r, _mixA.g, _mixA.b];
+        for (let i = 0; i < n; i++) {
+          const a = rand(0, 6.283), e = rand(-0.4, 1);
+          const col = Math.random() < 0.35
+            ? [0.12, 0.10, 0.06]
+            : mixArr(base, [0.14, 0.12, 0.07], 0.15 + Math.random() * 0.4);
+          spawnChunk({
+            x: x + rand(-26, 26), y: y + rand(-20, 20), z: z + rand(-16, 16),
+            vx: Math.cos(a) * rand(40, 340), vy: rand(20, 280) + e * 80, vz: -rand(40, 480),
+            life: rand(0.9, 1.7), size: rand(6, 16),
+            stretch: rand(1.1, 1.9), thin: 0.13,
+            grav: 300, color: col,
+          });
+        }
+        for (let i = 0; i < (quality === 'low' ? 4 : 10); i++) {
+          spawn({
+            x: x + rand(-20, 20), y: y + rand(-16, 16), z: z + rand(-12, 12),
+            vx: rand(-90, 90), vy: rand(-40, 120), vz: -rand(60, 300),
+            life: rand(0.5, 1.0), s0: rand(2, 5), s1: rand(1, 3),
+            color: base, drag: 1.6, grav: 60, alpha: 0.9,
+          });
+        }
+        break;
+      }
+
       case 'shock':
         emitRing({ x, y, z, radius: o.radius ?? 260, life: o.life ?? 0.5, color: o.color ?? 0x6ff3ff, alpha: 0.85 });
         break;

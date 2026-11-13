@@ -180,6 +180,9 @@ export function createWorld(level) {
     overdrive: 0,
     hitFlash: 0,
     lastHitSrc: null,
+    briefWear: 0,
+    briefLost: false,
+    briefTear: 0,
     items: [],
     rocketT: 0,
     magnetT: 0,
@@ -515,6 +518,19 @@ function updatePlayer(game, input, dt) {
   if (p.poopT > 0) {
     p.poopT = Math.max(0, p.poopT - dt);
     if (p.poopT === 0) { p.poopTint = null; p.poopTint2 = null; p.poopThin = 0; }
+  }
+  // 裤衩子磨损：喷得越久、体型越大，裤衩子越快被喷烂
+  if (p.spraying) {
+    const rate = 0.045 + (p.bulk || 0) * 0.05;
+    const before = p.briefWear ?? 0;
+    p.briefWear = Math.min(1, before + rate * dt);
+    if (before < 0.5 && p.briefWear >= 0.5) game.events.push({ type: 'briefTear', stage: 1, x: p.x, y: p.y, z: p.z });
+    else if (before < 0.8 && p.briefWear >= 0.8) game.events.push({ type: 'briefTear', stage: 2, x: p.x, y: p.y, z: p.z });
+    if (p.briefWear >= 1 && !p.briefLost) {
+      p.briefLost = true;
+      game.events.push({ type: 'briefLost', x: p.x, y: p.y, z: p.z });
+    }
+    game.stats.briefWear = Math.max(game.stats.briefWear ?? 0, p.briefWear);
   }
   // 道具计时
   p.rocketT = Math.max(0, (p.rocketT ?? 0) - dt);
@@ -1441,6 +1457,11 @@ function finishRun(game, cause) {
       maxCombo: game.stats.maxCombo ?? 0,
       hits: game.stats.hits ?? 0,
       foodsByType: game.stats.foodsByType ?? {},
+      brief: {
+        wear: +(w.player.briefWear ?? 0).toFixed(3),
+        lost: !!w.player.briefLost,
+        liters: Math.round(game.stats.sprayLiters ?? 0),
+      },
     },
   };
   game.events.push({ type: 'finish', result: game.result });
@@ -1481,6 +1502,7 @@ function sanitize(game) {
   p.rocketT = clamp(p.rocketT ?? 0, 0, 10);
   p.magnetT = clamp(p.magnetT ?? 0, 0, 10);
   p.shieldT = clamp(p.shieldT ?? 0, 0, 10);
+  p.briefWear = clamp(p.briefWear ?? 0, 0, 1);
   p.x = Math.max(120, p.x);
   p.y = clamp(p.y, b.top + p.r, b.bottom - p.r);
   p.z = clamp(p.z, b.zMin + p.r, b.zMax - p.r);

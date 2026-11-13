@@ -1508,3 +1508,36 @@
 .item-icon { font-size: calc(var(--u) * 20); line-height: 1; }
 .item-name { font-size: calc(var(--u) * 12); color: rgba(244, 239, 227, .78); letter-spacing: .06em; }
 .item-slot.has .item-name { color: var(--item-color, #ffd76a); }
+
+/* ======================================================= BRIEF REPORT */
+.brief-report {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: calc(var(--u) * 20);
+  align-items: center;
+  margin: calc(var(--u) * 14) 0;
+  padding: calc(var(--u) * 14) calc(var(--u) * 18);
+  background: linear-gradient(100deg, rgba(4, 10, 8, .82), rgba(10, 18, 12, .6));
+  border: 1px solid rgba(255, 215, 106, .22);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+}
+.brief-thumb {
+  position: relative;
+  width: calc(var(--u) * 96);
+  height: calc(var(--u) * 96);
+  display: grid;
+  place-items: center;
+  background: rgba(255, 255, 255, .04);
+  border: 1px dashed rgba(255, 215, 106, .35);
+}
+.brief-emoji { font-size: calc(var(--u) * 44); filter: sepia(1) saturate(1.4); }
+.brief-pct { position: absolute; bottom: calc(var(--u) * 4); right: calc(var(--u) * 6); font-size: calc(var(--u) * 11); color: rgba(255, 215, 106, .85); }
+.brief-kicker { font-size: calc(var(--u) * 9); letter-spacing: .3em; color: rgba(255, 215, 106, .55); }
+.brief-title { margin-top: calc(var(--u) * 4); font-family: var(--font-display, serif); font-size: calc(var(--u) * 26); letter-spacing: .1em; color: #fff3cf; }
+.brief-desc { margin-top: calc(var(--u) * 2); font-size: calc(var(--u) * 12); color: rgba(244, 239, 227, .55); }
+.brief-bar { margin-top: calc(var(--u) * 8); height: calc(var(--u) * 6); background: rgba(255, 255, 255, .08); }
+.brief-bar i { display: block; height: 100%; background: linear-gradient(90deg, #ff5a4d, #ffd76a, #b7ff6a); }
+.brief-meta { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 10); letter-spacing: .14em; color: rgba(244, 239, 227, .4); }
+.brief-report.lost { border-color: rgba(255, 90, 77, .6); }
+.brief-report.lost .brief-title { color: #ff8b7a; }
+.brief-report.lost .brief-emoji { filter: grayscale(1) brightness(.7); }

@@ -150,6 +150,8 @@ const checks = [
     record('  scene=results', s.scene === 'results', s.scene);
     record('  result 分数/评级/排名齐全', !!s.result && s.result.score > 0 && !!s.result.rating && s.result.rows >= 2, JSON.stringify(s.result));
     record('  喷射升数已统计', !!s.result && s.result.liters > 0, `liters=${s.result?.liters}`);
+    const br = await page.eval(`(() => { const el = document.querySelector('.brief-report'); return el ? { text: el.textContent, pct: el.querySelector('.brief-pct')?.textContent } : null; })()`);
+    record('  结算页有裤衩子报告', !!br && /裤衩子报告/.test(br.text), JSON.stringify(br && br.pct));
     record('  无 FATAL', !s.fatal);
     await shot(page, 'results');
   })],

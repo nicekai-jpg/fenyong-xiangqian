@@ -677,6 +677,26 @@ export function createUI(root, handlers = {}) {
       ? r.ranking
       : [{ rank: 1, name: '你', isPlayer: true, timeText: formatTime(time), eaten: stats.eaten ?? 0, color: PALETTE.gold }];
 
+    // —— 裤衩子报告 ——
+    const brief = stats.brief ?? { wear: 0, lost: false, liters: stats.sprayedLiters ?? 0 };
+    const wear = clamp(Number(brief.wear) || 0, 0, 1);
+    const briefPct = Math.round((1 - wear) * 100);
+    let briefTitle = '完好无损';
+    let briefDesc = '干净得像刚买的，你确定这局喷过？';
+    if (brief.lost || wear >= 0.999) {
+      briefTitle = '裤衩子已喷飞';
+      briefDesc = '裤衩子壮烈牺牲，镜头已自动打码。';
+    } else if (wear >= 0.8) {
+      briefTitle = '破了大洞';
+      briefDesc = '再喷一下就要见光了，建议下局换条新的。';
+    } else if (wear >= 0.5) {
+      briefTitle = '起球开线';
+      briefDesc = '缝线崩了，游起来直漏风。';
+    } else if (wear >= 0.15) {
+      briefTitle = '略有污渍';
+      briefDesc = '裤衩子沾了点，还能穿，就是味儿有点冲。';
+    }
+
     screen.style.setProperty('--accent', rating.color || PALETTE.gold);
     screen.innerHTML = `
       <div class="results-screen">
@@ -721,6 +741,20 @@ export function createUI(root, handlers = {}) {
               ${statCell('吃到 EATEN', (stats.eaten ?? 0) + ' 份')}
               ${statCell('喷射 SPRAYED', (stats.sprayedLiters ?? 0) + ' 升')}
               ${statCell('最高连击 COMBO', '×' + (stats.maxCombo ?? 0))}
+            </div>
+          </div>
+
+          <div class="brief-report ${brief.lost ? 'lost' : ''}">
+            <div class="brief-thumb">
+              <span class="brief-emoji">🩲</span>
+              <span class="brief-pct mono">${briefPct}%</span>
+            </div>
+            <div class="brief-copy">
+              <div class="brief-kicker mono">TRUNKS REPORT · 裤衩子报告</div>
+              <div class="brief-title">${esc(briefTitle)}</div>
+              <div class="brief-desc">${esc(briefDesc)}</div>
+              <div class="brief-bar"><i style="width:${briefPct}%"></i></div>
+              <div class="brief-meta mono">本局喷射 ${formatNum(brief.liters ?? 0)} 升 · 完整度 ${briefPct}%</div>
             </div>
           </div>
 
