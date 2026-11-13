@@ -681,20 +681,30 @@ export function createUI(root, handlers = {}) {
     const brief = stats.brief ?? { wear: 0, lost: false, liters: stats.sprayedLiters ?? 0 };
     const wear = clamp(Number(brief.wear) || 0, 0, 1);
     const briefPct = Math.round((1 - wear) * 100);
-    let briefTitle = '完好无损';
-    let briefDesc = '干净得像刚买的，你确定这局喷过？';
+    let briefTitle = '原味出厂·连个屎点都没有';
+    let briefDesc = '裤衩子比脸还干净。兄弟你这一局到底喷没喷？';
+    let briefTier = 'SSS 出厂级';
+    let briefMood = 'clean';
     if (brief.lost || wear >= 0.999) {
-      briefTitle = '裤衩子已喷飞';
-      briefDesc = '裤衩子壮烈牺牲，镜头已自动打码。';
+      briefTitle = '光腚战神·裸奔形态已解锁';
+      briefDesc = '裤衩子当场阵亡，镜头已紧急打码：下海直接裸泳，抽象到没边。';
+      briefTier = 'F 裸奔级';
+      briefMood = 'lost';
     } else if (wear >= 0.8) {
-      briefTitle = '破了大洞';
-      briefDesc = '再喷一下就要见光了，建议下局换条新的。';
+      briefTitle = '开裆通风限定款';
+      briefDesc = '物理透气、凉快到起飞，就是别转身——一转身全队沉默。';
+      briefTier = 'C 开裆级';
+      briefMood = 'torn';
     } else if (wear >= 0.5) {
-      briefTitle = '起球开线';
-      briefDesc = '缝线崩了，游起来直漏风。';
+      briefTitle = '伊拉克战损版';
+      briefDesc = '开线起球，走两步掉渣，海鲜市场挂 9.9 都没人拍。';
+      briefTier = 'B 战损级';
+      briefMood = 'worn';
     } else if (wear >= 0.15) {
-      briefTitle = '略有污渍';
-      briefDesc = '裤衩子沾了点，还能穿，就是味儿有点冲。';
+      briefTitle = '微瑕，不议价';
+      briefDesc = '闲鱼九成新仅试穿，味儿有点冲，介意勿拍。';
+      briefTier = 'A 微瑕级';
+      briefMood = 'dirty';
     }
 
     screen.style.setProperty('--accent', rating.color || PALETTE.gold);
@@ -744,14 +754,14 @@ export function createUI(root, handlers = {}) {
             </div>
           </div>
 
-          <div class="brief-report ${brief.lost ? 'lost' : ''}">
+          <div class="brief-report ${brief.lost ? 'lost' : ''} ${briefMood}">
             <div class="brief-thumb">
               <span class="brief-emoji">🩲</span>
               <span class="brief-pct mono">${briefPct}%</span>
             </div>
             <div class="brief-copy">
               <div class="brief-kicker mono">TRUNKS REPORT · 裤衩子报告</div>
-              <div class="brief-title">${esc(briefTitle)}</div>
+              <div class="brief-title">${esc(briefTitle)}<span class="brief-tier">${esc(briefTier)}</span></div>
               <div class="brief-desc">${esc(briefDesc)}</div>
               <div class="brief-bar"><i style="width:${briefPct}%"></i></div>
               <div class="brief-meta mono">本局喷射 ${formatNum(brief.liters ?? 0)} 升 · 完整度 ${briefPct}%</div>

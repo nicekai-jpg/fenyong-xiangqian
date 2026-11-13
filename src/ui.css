@@ -1541,3 +1541,20 @@
 .brief-report.lost { border-color: rgba(255, 90, 77, .6); }
 .brief-report.lost .brief-title { color: #ff8b7a; }
 .brief-report.lost .brief-emoji { filter: grayscale(1) brightness(.7); }
+
+.brief-tier {
+  display: inline-block;
+  margin-left: calc(var(--u) * 12);
+  padding: calc(var(--u) * 2) calc(var(--u) * 10);
+  font-family: var(--font-mono, monospace);
+  font-size: calc(var(--u) * 11);
+  letter-spacing: .16em;
+  vertical-align: middle;
+  border: 1px solid rgba(255, 215, 106, .55);
+  color: rgba(255, 215, 106, .9);
+  background: rgba(255, 215, 106, .08);
+}
+.brief-report.lost .brief-title { color: #ff8b7a; text-shadow: 0 0 calc(var(--u) * 24) rgba(255, 90, 77, .35); }
+.brief-report.torn .brief-tier { border-color: rgba(255, 139, 122, .6); color: #ffb0a4; background: rgba(255, 90, 77, .08); }
+.brief-report.worn .brief-tier { border-color: rgba(255, 170, 80, .6); color: #ffcf9a; }
+.brief-report.clean .brief-tier { border-color: rgba(183, 255, 106, .5); color: #d6ff9a; }
