@@ -180,6 +180,10 @@ export function createWorld(level) {
     overdrive: 0,
     hitFlash: 0,
     lastHitSrc: null,
+    poopTint: null,
+    poopTint2: null,
+    poopThin: 0,
+    poopT: 0,
     oxygen: TUNNEL.OXYGEN_MAX,
     oxygenLow: false,
     breathe: false,
@@ -466,6 +470,10 @@ function updatePlayer(game, input, dt) {
   p.r = PHYS.PLAYER_R * (1 + PHYS.BULK_RADIUS * p.bulk);
 
   // —— 氧气 / 换气：贴着水面才能换气，潜太深会耗氧 ——
+  if (p.poopT > 0) {
+    p.poopT = Math.max(0, p.poopT - dt);
+    if (p.poopT === 0) { p.poopTint = null; p.poopTint2 = null; p.poopThin = 0; }
+  }
   const surfaceY = w.surfaceY ?? TUNNEL.SURFACE;
   const nearSurface = p.y < surfaceY + TUNNEL.OXYGEN_NEAR;
   const wasLow = p.oxygenLow;
@@ -674,8 +682,17 @@ function eatFood(game, p, f) {
   p.bulk = Math.min(PHYS.BULK_MAX, p.bulk + (def.bulk ?? PHYS.EAT_BULK) * TUNING.bulkGainScale);
   p.fuel = Math.min(PHYS.FUEL_MAX, p.fuel + def.fuel * PHYS.FUEL_EAT_SCALE);
 
-  // 特殊食物
   const special = def.special ?? null;
+  // 吃啥拉啥：食物颜色/稀稠会带进屎里（渲染层读取 player.poopTint 等）
+  p.poopTint = def.color;
+  p.poopTint2 = def.color2 ?? def.color;
+  const bulkDef = def.bulk ?? 0.02;
+  const thinBySpecial = special === 'overdrive' ? 1 : special === 'power' ? 0.75 : 0;
+  const thinByBulk = bulkDef < 0.02 ? 0.45 : bulkDef > 0.05 ? -0.25 : 0;
+  p.poopThin = Math.max(-1, Math.min(1, thinBySpecial + thinByBulk));
+  p.poopT = 9;
+
+  // 特殊食物
   if (special === 'heal') p.hp = Math.min(PHYS.HP_MAX, p.hp + 14);
   else if (special === 'power') p.fuel = PHYS.FUEL_MAX;
   else if (special === 'overdrive') { p.overdrive = Math.max(p.overdrive, 3.2); p.fuel = PHYS.FUEL_MAX; }

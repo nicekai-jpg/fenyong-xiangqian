@@ -102,6 +102,15 @@ const checks = [
     await page.wait(300);
     const cam = await page.json(`(() => { const g = window.__dsh.game; return { mode: g.settings.camera, label: document.querySelector('.cam-mode')?.textContent }; })()`);
     record('  C 键切换视角（far + HUD 标签）', cam.mode === 'far' && cam.label === '远景', JSON.stringify(cam));
+    // Boss 被打爆：整屏糊满 + 污渍干硬裂纹
+    await page.eval(`window.__dsh.splat.event({ type: 'bossDown' }, window.__dsh.game)`);
+    await page.wait(350);
+    const covered = await page.eval('window.__dsh.splat.count');
+    record('  Boss 爆炸整屏糊满', covered >= 15, `splats=${covered}`);
+    await page.screenshot(`${OUT}/bossdown-cover.png`);
+    await page.wait(3200);
+    const dried = await page.eval('window.__dsh.splat.dried');
+    record('  屏幕污渍会变干变硬', dried >= 3, `dried=${dried}`);
     await page.screenshot(`${OUT}/play-far.png`);
     await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' }))`);
     await page.wait(200);

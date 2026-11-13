@@ -23,6 +23,17 @@ export function createSplat(canvas) {
   let flashCount = 0;
 
   function rnd(a = 0, b = 1) { return a + Math.random() * (b - a); }
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function hexToRgb(hex) {
+    const h = String(hex).replace('#', '');
+    const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixColor(a, b, t) {
+    const A = hexToRgb(a), B = hexToRgb(b);
+    const c = A.map((v, i) => Math.round(v + (B[i] - v) * t));
+    return `rgb(${c[0]},${c[1]},${c[2]})`;
+  }
 
   function spawn(x, y, scale, color) {
     const blobs = [];
@@ -101,13 +112,14 @@ export function createSplat(canvas) {
     switch (ev.type) {
       case 'spray': {
         if (lowQuality && Math.random() > 0.5) return;
+        var tint = (game?.player?.poopT > 0.2 && game.player.poopTint) ? game.player.poopTint : null;
         // 越接近镜头/越快越容易糊屏
         if (Math.random() > 0.065 + sprayHeat * 0.03) return;
         const [sx, sy] = project(game, ev.x, ev.y, ev.z);
         // 往画面边缘偏一点，像溅到镜头上；别糊住画面中心的主角
         let ox = sx + rnd(-260, 260), oy = sy + rnd(-180, 240);
         if (Math.abs(ox - 800) < 260 && Math.abs(oy - 450) < 150) ox += ox > 800 ? 320 : -320;
-        spawn(ox, oy, rnd(0.6, 1.3));
+        spawn(ox, oy, rnd(0.6, 1.3), tint ? mixColor(COLORS[(Math.random() * COLORS.length) | 0], tint, 0.55) : null);
         break;
       }
       case 'sprayStart': {
@@ -118,7 +130,9 @@ export function createSplat(canvas) {
         flashColor = null;
         const [sx, sy] = project(game, ev.x, ev.y, ev.z);
         // 起喷：一圈大污渍 + 边缘溅点，冲击感更猛
-        spawn(sx + rnd(-160, 160), sy + rnd(-80, 160), rnd(1.3, 2.1));
+        var t0 = (game?.player?.poopT > 0.2 && game.player.poopTint) ? game.player.poopTint : null;
+        spawn(sx + rnd(-160, 160), sy + rnd(-80, 160), rnd(1.3, 2.1), t0);
+        spawn(sx + rnd(-420, 420), sy + rnd(-180, 300), rnd(0.8, 1.4), t0 ? mixColor(COLORS[0], t0, 0.4) : null);
         spawn(sx + rnd(-420, 420), sy + rnd(-180, 300), rnd(0.8, 1.4));
         spawn(sx + rnd(-500, 500), sy + rnd(-240, 360), rnd(0.6, 1.1));
         spawn(rnd(120, 1480), rnd(100, 800), rnd(0.9, 1.6));
@@ -136,7 +150,10 @@ export function createSplat(canvas) {
         break;
       }
       case 'bossDown': {
-        for (let i = 0; i < 6; i++) spawn(rnd(150, 1450), rnd(150, 820), rnd(0.8, 1.6));
+        flash = 1; flashCount++;
+        // 整屏糊满：Boss 炸开，镜头被屎盖住
+        for (let i = 0; i < 22; i++) spawn(rnd(60, 1540), rnd(80, 860), rnd(1.0, 2.6));
+        for (let i = 0; i < 10; i++) spawn(rnd(120, 1480), rnd(120, 820), rnd(1.8, 3.2));
         break;
       }
       default:
@@ -168,8 +185,10 @@ export function createSplat(canvas) {
       if (k >= 1) { splats.splice(i, 1); continue; }
       const alpha = (k < 0.78 ? 1 : 1 - (k - 0.78) / 0.22) * s.alpha;
       // 粘住后慢慢往下滑，拖出一条长痕；滑出屏幕就清掉
-      s.y += s.vy * dt;
-      s.slide += s.vy * dt;
+      const dryK = clamp01((k - 0.32) / 0.3);
+      s.dry = dryK;
+      s.y += s.vy * dt * (1 - dryK * 0.94);
+      s.slide += s.vy * dt * (1 - dryK * 0.94);
       s.x += Math.sin(time * 0.9 + s.hue) * s.sway * dt;
       if (s.y > H + 260) { splats.splice(i, 1); continue; }
       drawSplat(ctx, s, alpha, dt);
@@ -194,6 +213,8 @@ export function createSplat(canvas) {
 
   function drawSplat(c, s, alpha, dt) {
     c.save();
+    const dryK = s.dry || 0;
+    const bodyColor = dryK > 0.01 ? mixColor(s.color, '#1a1408', dryK * 0.6) : s.color;
     // 0) 下滑拖痕：粘在屏幕上被重力拖着走，留下一条越来越淡的长痕
     if (s.slide > 4) {
       const top = s.y - s.slide;
@@ -241,14 +262,14 @@ export function createSplat(canvas) {
     }
     c.globalAlpha = alpha;
     // 1) 外圈阴影/边缘（叠一层略大的深色，看起来是糊上去的，不是画的圆）
-    c.fillStyle = 'rgba(28,18,6,0.55)';
+    c.fillStyle = `rgba(20,14,4,${(0.55 + dryK * 0.2).toFixed(2)})`;
     for (const b of s.blobs) {
       c.beginPath();
       c.ellipse(s.x + b.dx, s.y + b.dy + b.r * 0.08, b.r * 1.14, b.r * 1.02, (b.dx + b.dy) * 0.01, 0, Math.PI * 2);
       c.fill();
     }
     // 2) 主体（所有圆一次填充，避免出现“咖啡杯圈”）
-    c.fillStyle = s.color;
+    c.fillStyle = bodyColor;
     blobPath(c, s);
     c.fill();
     // 2.1) 彩虹油膜：又脏又绚烂的关键
@@ -256,7 +277,7 @@ export function createSplat(canvas) {
     blobPath(c, s);
     c.clip();
     c.globalCompositeOperation = 'screen';
-    c.globalAlpha = alpha * 0.09;
+    c.globalAlpha = alpha * 0.09 * (1 - dryK);
     const sheen = c.createLinearGradient(s.x - s.base, s.y - s.base, s.x + s.base, s.y + s.base);
     const hue = s.hue + time * 24;
     sheen.addColorStop(0, `hsla(${(hue) % 360}, 100%, 60%, .8)`);
@@ -301,11 +322,34 @@ export function createSplat(canvas) {
       }
     }
     // 4) 高光（一小条反光，像湿润的）
-    c.globalAlpha = alpha * 0.3;
+    c.globalAlpha = alpha * 0.3 * (1 - dryK * 0.7);
     c.fillStyle = '#f0e2b0';
     c.beginPath();
     c.ellipse(s.x - s.base * 0.24, s.y - s.base * 0.26, s.base * 0.26, s.base * 0.11, -0.5, 0, Math.PI * 2);
     c.fill();
+
+    // 4.5) 干裂纹
+    if (dryK > 0.25) {
+      c.globalAlpha = alpha * dryK * 0.65;
+      c.strokeStyle = '#120d04';
+      c.lineWidth = Math.max(1, s.base * 0.035);
+      const cracks = 4 + ((s.hue / 90) | 0) % 4;
+      for (let i = 0; i < cracks; i++) {
+        const b = s.blobs[(i + 1) % s.blobs.length];
+        const a0 = (i * 1.7 + s.hue) % (Math.PI * 2);
+        const x0 = s.x + b.dx * 0.3, y0 = s.y + b.dy * 0.3;
+        c.beginPath();
+        c.moveTo(x0, y0);
+        let cx = x0, cy = y0;
+        for (let kk = 1; kk <= 4; kk++) {
+          const a = a0 + Math.sin(kk * 2.3 + i) * 0.5;
+          cx += Math.cos(a) * b.r * 0.34;
+          cy += Math.sin(a) * b.r * 0.34;
+          c.lineTo(cx, cy);
+        }
+        c.stroke();
+      }
+    }
 
     // 5) 往下淌的屎痕
     c.globalAlpha = alpha;
@@ -405,5 +449,6 @@ export function createSplat(canvas) {
     get heat() { return sprayHeat; },
     get flash() { return flash; },
     get flashCount() { return flashCount; },
+    get dried() { return splats.filter((s) => (s.dry || 0) > 0.45).length; },
   };
 }

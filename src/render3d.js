@@ -369,6 +369,7 @@ function crossPoint(angle, r) {
 /* ========================================================================== */
 /* 人类游泳选手（低多边形；合并成 7 个 Mesh）                                  */
 /* ========================================================================== */
+const _swTintCol = new THREE.Color();
 const swimMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x3d2e22, emissiveIntensity: 1.05 });
 const DARK = 0x0b0f14;
 
@@ -790,6 +791,12 @@ function createSwimmer(opts = {}) {
       auraMat.color.setHex(0xff4030);
     } else {
       auraMat.color.setHex(0x8fd7ff);
+    }
+    // 吃啥拉啥：喷射光晕轻微带食物色
+    if (spraying && st.poopActive && st.poopTint != null) {
+      _swTintCol.set(st.poopTint);
+      jetGlowMat.color.lerp(_swTintCol, 0.42);
+      auraMat.color.lerp(_swTintCol, 0.3);
     }
   }
 
@@ -2363,6 +2370,8 @@ export function createRenderer(canvas) {
       breathe,
       struggle,
       grime,
+      poopActive: (p.poopT ?? 0) > 0.2 && p.poopTint != null,
+      poopTint: p.poopTint,
       dt,
     });
 
@@ -2666,6 +2675,17 @@ export function createRenderer(canvas) {
   }
 
   /* ------------------------------- VFX 驱动 ------------------------------- */
+  /** 吃啥拉啥：把玩家食物色/稀稠整理成 vfx 参数（poopT>0.2 才生效） */
+  function poopFx(p) {
+    if (!p) return { thin: 0 };
+    const active = (p.poopT ?? 0) > 0.2 && p.poopTint != null;
+    return {
+      thin: p.poopThin ?? 0,
+      tint: active ? p.poopTint : null,
+      tint2: active ? p.poopTint2 : null,
+      tintK: active ? Math.min(1, (p.poopT ?? 0) / 1.5) : 0,
+    };
+  }
   let sprayAcc = 0;
   let sprayMiniT = 0;
   function driveVfx(game, dt) {
@@ -2684,6 +2704,7 @@ export function createRenderer(canvas) {
             power: 1 + playerBulk * 0.6,
             overdrive: (p.overdrive ?? 0) > 0,
             bulk: p.bulk ?? 0,
+            ...poopFx(p),
           });
         }
       } else sprayAcc = 0;
@@ -2737,6 +2758,7 @@ export function createRenderer(canvas) {
           overdrive: od,
           bulk: game.world?.player?.bulk ?? 0,
           color: od ? 0xffd76a : 0xeaffb0,
+          ...poopFx(game.world?.player),
         });
         // 短促彩色闪白（彩虹感）+ 更狠的 FOV 拉伸/震屏 + 后处理爆发
         const flashCols = [0xd8f0a0, 0xc8e878, 0xe0f0b0, 0xb8d868, 0xd0e890];
@@ -2757,6 +2779,7 @@ export function createRenderer(canvas) {
           power: 1 + playerBulk * 0.5,
           overdrive: !!ev.overdrive,
           bulk: ev.bulk ?? 0,
+          ...poopFx(game.world?.player),
         });
         break;
       }

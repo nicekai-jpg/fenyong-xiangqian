@@ -145,6 +145,9 @@ test('吃 3D 食物：粪能回升、体型变大、分数增加、事件正确'
   assert.ok(p.fuel > 20, `粪能没回升: ${p.fuel}`);
   assert.ok(p.bulk > 0, '体型没变大');
   assert.ok(game.score > score0, '分数没涨');
+  assert.strictEqual(p.poopTint, f.def.color, `吃啥拉啥颜色没记下: ${p.poopTint}`);
+  assert.ok(p.poopT > 0, 'poopT 没设置');
+  assert.ok(Number.isFinite(p.poopThin), 'poopThin 不是数字');
 });
 
 test('连吃倍率生效', () => {
