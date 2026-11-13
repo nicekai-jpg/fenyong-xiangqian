@@ -10,7 +10,7 @@ import { createSplat } from './splat.js';
 
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
-import { createWorld, updateSim } from './sim.js';
+import { createWorld, updateSim, useItem, ITEMS } from './sim.js';
 import { LEVELS, getLevel, TUTORIAL } from './levels.js';
 
 /* ------------------------------ 启动环境 ------------------------------ */
@@ -324,6 +324,7 @@ function flushEvents() {
       audio.playEvent?.(ev);
       renderer.handleEvent?.(ev);
       ui.handleEvent?.(ev);
+      if (ev.type === 'itemWipe') splat.clear();
       splat.event(ev, game);
       if (game.scene === 'play') {
         if (ev.type === 'sprayStart') {
@@ -411,6 +412,8 @@ function handleSceneKeys() {
     case 'play':
       if (input.consume('pause')) setScene('pause');
       else if (game.tutorial?.done && input.consume('confirm')) startLevel(0);
+      if (input.consume('item1')) useItem(game, 0);
+      if (input.consume('item2')) useItem(game, 1);
       break;
     case 'pause':
       if (input.consume('pause') || input.consume('confirm')) setScene('play');
@@ -625,14 +628,15 @@ function writeStatus(dt) {
   try {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
       settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
-      oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+      oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera,
+      items: game.player?.items ?? [], result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS,
+  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, useItem, ITEMS,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

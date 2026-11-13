@@ -13,6 +13,8 @@ const KEY_MAP = {
   Enter: 'confirm', NumpadEnter: 'confirm',
   KeyF: 'fullscreen',
   KeyC: 'camera',
+  KeyQ: 'item1', KeyE: 'item2',
+  Digit1: 'item1', Digit2: 'item2',
 };
 
 export function createInput(win, canvas) {

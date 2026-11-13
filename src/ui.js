@@ -57,6 +57,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 /* ============================================================================
  * createUI
  * ========================================================================== */
+const ITEM_META = {
+  rocket: { name: '窜天炮', icon: '🚀', color: '#ff7a3c' },
+  magnet: { name: '磁铁屎钩', icon: '🧲', color: '#6ff3ff' },
+  shield: { name: '防溅盾', icon: '🛡', color: '#b7ff6a' },
+  wipe:   { name: '高压水枪', icon: '💦', color: '#ffd76a' },
+};
+
 export function createUI(root, handlers = {}) {
   root.innerHTML = '';
   const screen = el('div', 'screen');
@@ -353,6 +360,11 @@ export function createUI(root, handlers = {}) {
           </div>
         </section>
 
+        <section class="hud-items">
+          <div class="item-slot" data-i="0"><kbd>Q</kbd><span class="item-icon">·</span><span class="item-name">空</span></div>
+          <div class="item-slot" data-i="1"><kbd>E</kbd><span class="item-icon">·</span><span class="item-name">空</span></div>
+        </section>
+
         <div class="overdrive" hidden><b>超载喷射</b><span class="mono">OVERDRIVE</span></div>
 
         <div class="hud-hint">
@@ -361,6 +373,7 @@ export function createUI(root, handlers = {}) {
           <div class="hint-row"><kbd>↑</kbd><kbd>↓</kbd><span>上浮下潜</span></div>
           <div class="hint-row"><kbd class="wide">空格</kbd><span>按住喷射</span></div>
           <div class="hint-row"><kbd>C</kbd><span>切换视角</span><kbd>M</kbd><span>静音</span></div>
+          <div class="hint-row"><kbd>Q</kbd><kbd>E</kbd><span>用道具</span></div>
           <div class="hint-row"><kbd>P</kbd><kbd>Esc</kbd><span>暂停</span></div>
         </div>
       </div>
@@ -384,6 +397,7 @@ export function createUI(root, handlers = {}) {
       o2Fill: screen.querySelector('.o2-fill'),
       o2Num: screen.querySelector('.o2-num'),
       o2Row: screen.querySelector('.hud-oxygen'),
+      itemSlots: Array.from(screen.querySelectorAll('.item-slot')),
       camLabel: screen.querySelector('.cam-mode'),
       bulkPanel: screen.querySelector('.hud-bulk'),
       bulkFill: screen.querySelector('.bulk-fill'),
@@ -471,6 +485,32 @@ export function createUI(root, handlers = {}) {
         c.o2 = o2;
       }
     }
+    /* ---- 道具槽 ---- */
+    if (h.itemSlots) {
+      const items = (p.items && p.items.length) ? p.items : [];
+      const key = items.join(',') || '';
+      if (key !== c.items) {
+        h.itemSlots.forEach((slot, i) => {
+          const id = items[i];
+          const meta = id ? ITEM_META[id] : null;
+          slot.classList.toggle('has', !!meta);
+          const icon = slot.querySelector('.item-icon');
+          const name = slot.querySelector('.item-name');
+          if (meta) {
+            icon.textContent = meta.icon;
+            icon.style.color = meta.color;
+            name.textContent = meta.name;
+            slot.style.setProperty('--item-color', meta.color);
+          } else {
+            icon.textContent = '·';
+            icon.style.color = 'rgba(244,239,227,.25)';
+            name.textContent = '空';
+          }
+        });
+        c.items = key;
+      }
+    }
+
     if (h.camLabel) {
       const cam = (game.settings && game.settings.camera) || 'near';
       if (cam !== c.cam) {

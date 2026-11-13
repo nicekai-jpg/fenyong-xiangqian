@@ -196,6 +196,32 @@ const checks = [
 
 
 
+
+  ['道具系统', async () => withPage('道具：拾取/槽位/Q E 使用', '?fast=1&screen=play&sim=100', async (page) => {
+    await page.wait(800);
+    await page.eval(`(() => { const g = window.__dsh.game; g.player.items = ['rocket', 'shield']; return true; })()`);
+    await page.wait(300);
+    const slots = await page.eval(`document.querySelectorAll('.item-slot.has').length`);
+    record('  HUD 显示 2 个道具槽', slots === 2, `slots=${slots}`);
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' }))`);
+    await page.wait(350);
+    const after = await page.json(`(() => { const g = window.__dsh.game; return { items: g.player.items, rocketT: g.player.rocketT, slots: document.querySelectorAll('.item-slot.has').length }; })()`);
+    record('  Q 使用窜天炮并生效', after.rocketT > 3 && after.slots === 1, JSON.stringify(after));
+    // 特殊食物必掉道具
+    const drop = await page.json(`(() => {
+      const g = window.__dsh.game, p = g.player;
+      p.items = [];
+      const f = g.world.foods.find((x) => !x.eaten);
+      f.def = { ...f.def, special: 'power' };
+      f.x = p.x + 6; f.y = p.y; f.z = p.z;
+      return { before: p.items.length };
+    })()`);
+    await page.wait(700);
+    const got = await page.eval('window.__dsh.game.player.items.length');
+    record('  吃特殊食物掉道具', got >= 1, `${JSON.stringify(drop)} → items=${got}`);
+    await page.screenshot(`${OUT}/items.png`);
+  })],
+
   ['爆发冲击', async () => withPage('爆发冲击：顿帧/慢镜/闪白/后处理', '?fast=1&screen=play&sim=120', async (page) => {
     await page.wait(700);
     await page.eval(`(async () => { window.__dsh.game.player.fuel = 100; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); await new Promise((r) => setTimeout(r, 60)); return true; })()`);

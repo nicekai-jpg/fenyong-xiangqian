@@ -1624,6 +1624,42 @@ html, body {
 .tut-done-btns { flex-wrap: wrap; }
 .tut-done-btns .btn { min-width: calc(var(--u) * 220); }
 
+/* ======================================================= ITEM SLOTS */
+.hud-items {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 96);
+  transform: translateX(-50%);
+  display: flex;
+  gap: calc(var(--u) * 14);
+}
+.item-slot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: auto auto;
+  align-items: center;
+  column-gap: calc(var(--u) * 8);
+  min-width: calc(var(--u) * 176);
+  padding: calc(var(--u) * 8) calc(var(--u) * 12);
+  background: rgba(4, 8, 6, .72);
+  border: 1px solid rgba(244, 239, 227, .16);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%);
+  opacity: .72;
+  transition: border-color .15s, opacity .15s;
+}
+.item-slot.has { opacity: 1; border-color: var(--item-color, #ffd76a); box-shadow: 0 0 calc(var(--u) * 22) rgba(255, 215, 106, .12); }
+.item-slot kbd {
+  grid-row: 1 / 3;
+  font-family: var(--font-mono, monospace);
+  font-size: calc(var(--u) * 11);
+  color: rgba(244, 239, 227, .55);
+  border: 1px solid rgba(244, 239, 227, .25);
+  padding: calc(var(--u) * 3) calc(var(--u) * 5);
+}
+.item-icon { font-size: calc(var(--u) * 20); line-height: 1; }
+.item-name { font-size: calc(var(--u) * 12); color: rgba(244, 239, 227, .78); letter-spacing: .06em; }
+.item-slot.has .item-name { color: var(--item-color, #ffd76a); }
+
 </style>
 </head>
 <body>
@@ -8464,6 +8500,8 @@ const KEY_MAP = {
   Enter: 'confirm', NumpadEnter: 'confirm',
   KeyF: 'fullscreen',
   KeyC: 'camera',
+  KeyQ: 'item1', KeyE: 'item2',
+  Digit1: 'item1', Digit2: 'item2',
 };
 
 function createInput(win, canvas) {
@@ -8796,6 +8834,11 @@ function createWorld(level) {
     overdrive: 0,
     hitFlash: 0,
     lastHitSrc: null,
+    items: [],
+    rocketT: 0,
+    magnetT: 0,
+    shieldT: 0,
+    itemCount: 0,
     poopTint: null,
     poopTint2: null,
     poopThin: 0,
@@ -9019,6 +9062,43 @@ function createBoss(def) {
 /* 主更新                                                                      */
 /* ========================================================================== */
 
+/* ------------------------------ 道具 ------------------------------ */
+const ITEMS = {
+  rocket: { id: 'rocket', name: '窜天炮', short: '窜天炮', desc: '5 秒内喷射不耗粪能、推力更猛', color: '#ff7a3c', icon: '🚀' },
+  magnet: { id: 'magnet', name: '磁铁屎钩', short: '磁铁', desc: '6 秒内把附近食物吸过来', color: '#6ff3ff', icon: '🧲' },
+  shield: { id: 'shield', name: '防溅盾', short: '护盾', desc: '6 秒内免疫撞击伤害', color: '#b7ff6a', icon: '🛡' },
+  wipe:   { id: 'wipe', name: '高压水枪', short: '水枪', desc: '立刻冲掉屏幕上的屎', color: '#ffd76a', icon: '💦' },
+};
+const ITEM_POOL = ['rocket', 'magnet', 'shield', 'wipe'];
+
+/** 使用道具（slot: 0/1）；成功后返回道具 id */
+function useItem(game, slot) {
+  const p = game.world?.player;
+  if (!p || !Array.isArray(p.items)) return null;
+  const id = p.items[slot];
+  if (!id) return null;
+  p.items.splice(slot, 1);
+  if (id === 'rocket') p.rocketT = 5;
+  else if (id === 'magnet') p.magnetT = 6;
+  else if (id === 'shield') p.shieldT = 6;
+  else if (id === 'wipe') game.events.push({ type: 'itemWipe', x: p.x, y: p.y, z: p.z });
+  game.events.push({ type: 'itemUse', item: id, x: p.x, y: p.y, z: p.z });
+  return id;
+}
+
+/** 获得道具（最多 2 格，满了折算分数） */
+function giveItem(game, p, id) {
+  p.items = Array.isArray(p.items) ? p.items : [];
+  if (p.items.length < 2) {
+    p.items.push(id);
+    game.events.push({ type: 'itemGet', item: id, x: p.x, y: p.y, z: p.z });
+  } else {
+    const bonus = 120;
+    game.score += bonus;
+    game.events.push({ type: 'flavor', text: `道具满了，${ITEMS[id]?.name ?? id} 换成 +${bonus} 分` });
+  }
+}
+
 /* 泳姿手感修正（由 main.js 写入 game.settings.stroke；纯 sim 运行时默认 free） */
 const STROKE_MUL = {
   free:   { cruise: 1.05, lat: 1.00, vert: 1.00, spray: 1.00 },
@@ -9090,6 +9170,24 @@ function updatePlayer(game, input, dt) {
     p.poopT = Math.max(0, p.poopT - dt);
     if (p.poopT === 0) { p.poopTint = null; p.poopTint2 = null; p.poopThin = 0; }
   }
+  // 道具计时
+  p.rocketT = Math.max(0, (p.rocketT ?? 0) - dt);
+  p.magnetT = Math.max(0, (p.magnetT ?? 0) - dt);
+  p.shieldT = Math.max(0, (p.shieldT ?? 0) - dt);
+  // 磁铁：把附近食物吸过来
+  if (p.magnetT > 0) {
+    for (const f of w.foods) {
+      if (f.eaten) continue;
+      const dx = p.x - f.x, dy = p.y - f.y, dz = p.z - f.z;
+      const dd = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (dd < 900 && dd > 1) {
+        const pull = Math.min(1, dt * 2.8) * (1 - dd / 900);
+        f.x += dx * pull * 1.4;
+        f.y += dy * pull;
+        f.z += dz * pull;
+      }
+    }
+  }
   const surfaceY = w.surfaceY ?? TUNNEL.SURFACE;
   const nearSurface = p.y < surfaceY + TUNNEL.OXYGEN_NEAR;
   const wasLow = p.oxygenLow;
@@ -9135,7 +9233,8 @@ function updatePlayer(game, input, dt) {
   // —— 2) 自动向前巡航 + 喷射加速 ——
   p.sprayRest = (p.sprayRest ?? 1) + dt;
   const od = p.overdrive > 0 ? 1.25 : 1;
-  const canSpray = !!input.spray && p.fuel > PHYS.SPRAY_MIN_FUEL;
+  const rocket = (p.rocketT ?? 0) > 0;
+  const canSpray = !!input.spray && (rocket || p.fuel > PHYS.SPRAY_MIN_FUEL);
   if (canSpray) {
     if (!p.spraying) {
       p.spraying = true;
@@ -9148,7 +9247,7 @@ function updatePlayer(game, input, dt) {
     }
     const burst = p.sprayBurstT > 0 ? TUNING.sprayBurstThrust : 1;
     p.sprayBurstT = Math.max(0, (p.sprayBurstT ?? 0) - dt);
-    p.vx += PHYS.SPRAY_ACC3 * (1 + PHYS.BULK_THRUST * bulk * TUNING.bulkThrustScale) * od * burst * dt;
+    p.vx += PHYS.SPRAY_ACC3 * (1 + PHYS.BULK_THRUST * bulk * TUNING.bulkThrustScale) * od * burst * (rocket ? 1.7 : 1) * dt;
     // 喷射顶速由“推重比”决定：持续喷射会稳定在 sprayTarget 附近，
     // 而不是一路顶到 SPRAY_MAX（否则 3D 关卡 20 秒就冲完了）。
     // 体型越大 / 超载时目标更高，短时间仍能摸到 SPRAY_MAX 的爆发感。
@@ -9161,7 +9260,7 @@ function updatePlayer(game, input, dt) {
     }
     const sprayMax = PHYS.SPRAY_MAX * (1 + TUNING.sprayMaxBulk * bulk) * od;
     p.vx = Math.min(p.vx, sprayMax);
-    p.fuel = Math.max(0, p.fuel - PHYS.SPRAY_FUEL * TUNING.sprayFuelMul * dt);
+    p.fuel = Math.max(0, p.fuel - PHYS.SPRAY_FUEL * TUNING.sprayFuelMul * (rocket ? 0.12 : 1) * dt);
     // 喷射升数统计归模拟层（纯 sim 运行也有数据）
     game.stats.sprayLiters = (game.stats.sprayLiters ?? 0) + TUNING.literRate * dt;
 
@@ -9324,6 +9423,11 @@ function eatFood(game, p, f) {
   game.stats.foodsByType = game.stats.foodsByType ?? {};
   game.stats.foodsByType[def.id] = (game.stats.foodsByType[def.id] ?? 0) + 1;
 
+  // 道具掉落：特殊食物必掉，普通食物每 12 个掉一个
+  p.itemCount = (p.itemCount ?? 0) + 1;
+  const dropItem = special ? 1 : (p.itemCount % 12 === 0 ? 1 : 0);
+  if (dropItem) giveItem(game, p, ITEM_POOL[(Math.random() * ITEM_POOL.length) | 0]);
+
   game.events.push({
     type: 'eat',
     x: f.x, y: f.y, z: f.z,
@@ -9364,6 +9468,11 @@ function updateCombo(game, dt) {
 function hurtPlayer(game, dmg, src) {
   const p = game.world.player;
   if (p.inv > 0 || game.dead) return;
+  if ((p.shieldT ?? 0) > 0) {
+    p.inv = 0.25;
+    game.events.push({ type: 'shieldBlock', x: p.x, y: p.y, z: p.z });
+    return;
+  }
   p.hp = Math.max(0, p.hp - dmg);
   p.inv = PHYS.INV_TIME;
   p.hitFlash = 1;
@@ -10023,6 +10132,9 @@ function sanitize(game) {
   p.bulk = clamp(p.bulk, 0, PHYS.BULK_MAX);
   p.hp = clamp(p.hp, 0, PHYS.HP_MAX);
   p.oxygen = clamp(p.oxygen, 0, TUNNEL.OXYGEN_MAX);
+  p.rocketT = clamp(p.rocketT ?? 0, 0, 10);
+  p.magnetT = clamp(p.magnetT ?? 0, 0, 10);
+  p.shieldT = clamp(p.shieldT ?? 0, 0, 10);
   p.x = Math.max(120, p.x);
   p.y = clamp(p.y, b.top + p.r, b.bottom - p.r);
   p.z = clamp(p.z, b.zMin + p.r, b.zMax - p.r);
@@ -10081,8 +10193,11 @@ function bossActive(game) {
   return !!(game.world?.boss?.active && !game.world.boss.dead);
 }
   __exp.createWorld = createWorld;
+  __exp.ITEMS = ITEMS;
+  __exp.useItem = useItem;
   __exp.updateSim = updateSim;
   __exp.comboMult = comboMult;
+  __exp.hurtPlayer = hurtPlayer;
   __exp.bossActive = bossActive;
 };
 
@@ -10146,6 +10261,13 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 /* ============================================================================
  * createUI
  * ========================================================================== */
+const ITEM_META = {
+  rocket: { name: '窜天炮', icon: '🚀', color: '#ff7a3c' },
+  magnet: { name: '磁铁屎钩', icon: '🧲', color: '#6ff3ff' },
+  shield: { name: '防溅盾', icon: '🛡', color: '#b7ff6a' },
+  wipe:   { name: '高压水枪', icon: '💦', color: '#ffd76a' },
+};
+
 function createUI(root, handlers = {}) {
   root.innerHTML = '';
   const screen = el('div', 'screen');
@@ -10442,6 +10564,11 @@ function createUI(root, handlers = {}) {
           </div>
         </section>
 
+        <section class="hud-items">
+          <div class="item-slot" data-i="0"><kbd>Q</kbd><span class="item-icon">·</span><span class="item-name">空</span></div>
+          <div class="item-slot" data-i="1"><kbd>E</kbd><span class="item-icon">·</span><span class="item-name">空</span></div>
+        </section>
+
         <div class="overdrive" hidden><b>超载喷射</b><span class="mono">OVERDRIVE</span></div>
 
         <div class="hud-hint">
@@ -10450,6 +10577,7 @@ function createUI(root, handlers = {}) {
           <div class="hint-row"><kbd>↑</kbd><kbd>↓</kbd><span>上浮下潜</span></div>
           <div class="hint-row"><kbd class="wide">空格</kbd><span>按住喷射</span></div>
           <div class="hint-row"><kbd>C</kbd><span>切换视角</span><kbd>M</kbd><span>静音</span></div>
+          <div class="hint-row"><kbd>Q</kbd><kbd>E</kbd><span>用道具</span></div>
           <div class="hint-row"><kbd>P</kbd><kbd>Esc</kbd><span>暂停</span></div>
         </div>
       </div>
@@ -10473,6 +10601,7 @@ function createUI(root, handlers = {}) {
       o2Fill: screen.querySelector('.o2-fill'),
       o2Num: screen.querySelector('.o2-num'),
       o2Row: screen.querySelector('.hud-oxygen'),
+      itemSlots: Array.from(screen.querySelectorAll('.item-slot')),
       camLabel: screen.querySelector('.cam-mode'),
       bulkPanel: screen.querySelector('.hud-bulk'),
       bulkFill: screen.querySelector('.bulk-fill'),
@@ -10560,6 +10689,32 @@ function createUI(root, handlers = {}) {
         c.o2 = o2;
       }
     }
+    /* ---- 道具槽 ---- */
+    if (h.itemSlots) {
+      const items = (p.items && p.items.length) ? p.items : [];
+      const key = items.join(',') || '';
+      if (key !== c.items) {
+        h.itemSlots.forEach((slot, i) => {
+          const id = items[i];
+          const meta = id ? ITEM_META[id] : null;
+          slot.classList.toggle('has', !!meta);
+          const icon = slot.querySelector('.item-icon');
+          const name = slot.querySelector('.item-name');
+          if (meta) {
+            icon.textContent = meta.icon;
+            icon.style.color = meta.color;
+            name.textContent = meta.name;
+            slot.style.setProperty('--item-color', meta.color);
+          } else {
+            icon.textContent = '·';
+            icon.style.color = 'rgba(244,239,227,.25)';
+            name.textContent = '空';
+          }
+        });
+        c.items = key;
+      }
+    }
+
     if (h.camLabel) {
       const cam = (game.settings && game.settings.camera) || 'near';
       if (cam !== c.cam) {
@@ -11255,7 +11410,7 @@ const { createSplat } = __req("splat");
 
 const { createAudio } = __req("audio");
 const { createUI } = __req("ui");
-const { createWorld, updateSim } = __req("sim");
+const { createWorld, updateSim, useItem, ITEMS } = __req("sim");
 const { LEVELS, getLevel, TUTORIAL } = __req("levels");
 
 /* ------------------------------ 启动环境 ------------------------------ */
@@ -11569,6 +11724,7 @@ function flushEvents() {
       audio.playEvent?.(ev);
       renderer.handleEvent?.(ev);
       ui.handleEvent?.(ev);
+      if (ev.type === 'itemWipe') splat.clear();
       splat.event(ev, game);
       if (game.scene === 'play') {
         if (ev.type === 'sprayStart') {
@@ -11656,6 +11812,8 @@ function handleSceneKeys() {
     case 'play':
       if (input.consume('pause')) setScene('pause');
       else if (game.tutorial?.done && input.consume('confirm')) startLevel(0);
+      if (input.consume('item1')) useItem(game, 0);
+      if (input.consume('item2')) useItem(game, 1);
       break;
     case 'pause':
       if (input.consume('pause') || input.consume('confirm')) setScene('play');
@@ -11870,14 +12028,15 @@ function writeStatus(dt) {
   try {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
       settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
-      oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+      oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera,
+      items: game.player?.items ?? [], result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS,
+  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, useItem, ITEMS,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

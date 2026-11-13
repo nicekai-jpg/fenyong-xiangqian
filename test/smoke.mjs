@@ -1,7 +1,7 @@
 // 模拟层冒烟测试（3D 追尾版）：纯 Node 跑，不需要浏览器。
 // 用法：node test/smoke.mjs
 import assert from 'node:assert/strict';
-import { createWorld, updateSim } from '../src/sim.js';
+import { createWorld, updateSim, useItem, hurtPlayer } from '../src/sim.js';
 import { LEVELS } from '../src/levels.js';
 import { PHYS, TUNNEL } from '../src/config.js';
 
@@ -24,7 +24,8 @@ function makeGame(levelIndex) {
 
 const KNOWN_EVENTS = new Set(['eat', 'combo', 'spray', 'sprayStart', 'sprayEnd', 'hurt', 'death',
   'rivalSpray', 'rivalEat', 'rivalFinish', 'bossIntro', 'bossPhase', 'bossHit', 'bossDrop',
-  'toiletJet', 'bossDown', 'finish', 'flavor', 'breath']);
+  'toiletJet', 'bossDown', 'finish', 'flavor', 'breath',
+  'itemGet', 'itemUse', 'itemWipe', 'shieldBlock']);
 
 /** 3D 笨 bot：横向/纵向追最近的食物，粪能够就喷 */
 function botInput(game, spray = true) {
@@ -225,6 +226,39 @@ test('水面与换气：贴水面回氧、潜深耗氧、氧气有限', () => {
   }
   assert.ok(p.oxygen > deep, `浮到水面氧气没回升: ${p.oxygen.toFixed(1)}`);
   assert.ok(breath, '没有触发 breath 换气事件');
+});
+
+test('道具：吃特殊食物会掉道具，使用后生效（火箭/磁铁/护盾）', () => {
+  const game = makeGame(0);
+  const p = game.world.player;
+  p.items = [];
+  // 特殊食物必掉
+  const specialFood = game.world.foods.find((f) => f.def.special) ?? game.world.foods[0];
+  specialFood.def = { ...specialFood.def, special: 'power' };
+  specialFood.x = p.x + 6; specialFood.y = p.y; specialFood.z = p.z;
+  run(game, 0.3);
+  assert.ok(p.items.length >= 1, `吃特殊食物没掉道具: ${p.items}`);
+  // 火箭：喷射更猛、不耗粪
+  p.items = ['rocket'];
+  const rocket = useItem(game, 0);
+  assert.strictEqual(rocket, 'rocket');
+  assert.ok(p.rocketT > 4, 'rocketT 没生效');
+  // 护盾：免疫伤害
+  p.items = ['shield'];
+  useItem(game, 0);
+  const hp0 = p.hp;
+  p.inv = 0;
+  hurtPlayer(game, 20, { type: 'rock', x: p.x + 10, y: p.y, z: p.z });
+  assert.strictEqual(p.hp, hp0, '护盾没挡住伤害');
+  // 磁铁：食物被吸近（把一块食物放在 700px 外，看距离是否快速缩短）
+  p.items = ['magnet'];
+  useItem(game, 0);
+  const f = game.world.foods.find((x) => !x.eaten);
+  f.x = p.x + 800; f.y = p.y; f.z = p.z;
+  const fx0 = f.x;
+  run(game, 0.05);
+  assert.ok(!f.eaten, '磁铁测试食物被提前吃掉');
+  assert.ok(f.x < fx0 - 2, `磁铁没吸食物: ${fx0} -> ${f.x}`);
 });
 
 test('对手 AI 会向前游并吃食（10 秒推进 > 900px）', () => {
