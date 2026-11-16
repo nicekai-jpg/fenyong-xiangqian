@@ -118,8 +118,14 @@ const checks = [
     const fp = await page.json(`(() => { const g = window.__dsh.game; return { mode: g.settings.camera, label: document.querySelector('.cam-mode')?.textContent }; })()`);
     record('  C 继续切到第一人称（fp + HUD 标签）', fp.mode === 'fp' && fp.label === '第一人称', JSON.stringify(fp));
     await page.screenshot(`${OUT}/play-fp.png`);
+    // C 再按一次 → 侧视横版
     await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' }));`);
-    await page.wait(200);
+    await page.wait(700);
+    const side = await page.json(`(() => { const g = window.__dsh.game; return { mode: g.settings.camera, label: document.querySelector('.cam-mode')?.textContent }; })()`);
+    record('  C 继续切到侧视横版（side + HUD 标签）', side.mode === 'side' && side.label === '侧视', JSON.stringify(side));
+    await page.screenshot(`${OUT}/play-side.png`);
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' }));`);
+    await page.wait(300);
     record('  喷射持续消耗粪能', Math.min(...fuelTrack) < 29, `fuel 序列 ${fuelTrack.join(',')}`);
     record('  仍在 play 场景', b.scene === 'play', b.scene);
     await page.eval(`(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowRight' })); await new Promise((r) => setTimeout(r, 1200)); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' })); return true; })()`);

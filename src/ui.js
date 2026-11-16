@@ -514,7 +514,7 @@ export function createUI(root, handlers = {}) {
     if (h.camLabel) {
       const cam = (game.settings && game.settings.camera) || 'near';
       if (cam !== c.cam) {
-        h.camLabel.textContent = cam === 'far' ? '远景' : cam === 'fp' ? '第一人称' : '近景';
+        h.camLabel.textContent = cam === 'far' ? '远景' : cam === 'fp' ? '第一人称' : cam === 'side' ? '侧视' : '近景';
         c.cam = cam;
       }
     }
@@ -1231,6 +1231,6 @@ export function createUI(root, handlers = {}) {
     showBossIntro, showBossDown, showVictory,
     setTutorialStep, showTutorialDone,
     update, handleEvent, toast, setMuted, setHUDVisible,
-    setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : '近景'; },
+    setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };
 }

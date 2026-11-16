@@ -296,8 +296,8 @@ function goNextLevel() {
 }
 
 /** 视角切换：近景追尾 / 远景全身 */
-const CAM_SEQ = ['near', 'far', 'fp'];
-const CAM_LABEL = { near: '近景（追尾）', far: '远景（看全身）', fp: '第一人称（泳镜视角）' };
+const CAM_SEQ = ['near', 'far', 'fp', 'side'];
+const CAM_LABEL = { near: '近景（追尾）', far: '远景（看全身）', fp: '第一人称（泳镜视角）', side: '侧视（横版看全身）' };
 function toggleCamera() {
   const cur = CAM_SEQ.includes(game.settings.camera) ? game.settings.camera : 'near';
   const mode = CAM_SEQ[(CAM_SEQ.indexOf(cur) + 1) % CAM_SEQ.length];
@@ -524,7 +524,7 @@ const bootDelay = params.has('fast') || params.get('screen') ? 0.05 : 1.5;
 
 function applyScreenParam() {
   const camParam = params.get('camera');
-  if (camParam === 'near' || camParam === 'far' || camParam === 'fp') {
+  if (camParam === 'near' || camParam === 'far' || camParam === 'fp' || camParam === 'side') {
     game.settings = { ...game.settings, camera: camParam };
     ui.setCameraMode?.(camParam);
   }

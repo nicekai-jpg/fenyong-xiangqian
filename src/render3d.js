@@ -57,6 +57,38 @@ function texGlow() {
   return TEX.glow;
 }
 
+/* 侧视远景幕布贴图：横向墙面 + 纵向明暗渐变（比内壁贴图亮一档） */
+function texSideBack(id) {
+  const key = 'side' + id;
+  if (TEX[key]) return TEX[key];
+  const base = id === 'sewer' ? '#4a5c34' : id === 'reef' ? '#1f6b80' : '#4a3268';
+  const hi = id === 'sewer' ? '#687d45' : id === 'reef' ? '#2f8ba6' : '#66468a';
+  const lo = id === 'sewer' ? '#1d2714' : id === 'reef' ? '#0d303c' : '#1e1430';
+  TEX[key] = canvasTex(256, 256, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, hi);
+    grad.addColorStop(0.45, base);
+    grad.addColorStop(1, lo);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    const rng = mulberry32(id === 'sewer' ? 77 : id === 'reef' ? 88 : 99);
+    // 横向管线/砖缝
+    g.strokeStyle = 'rgba(0,0,0,0.22)';
+    g.lineWidth = 4;
+    for (let y = 20; y < h; y += 48) {
+      g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + rng.range(-4, 4)); g.stroke();
+    }
+    // 高光斑 / 苔藓块
+    for (let i = 0; i < 46; i++) {
+      g.globalAlpha = 0.08 + rng() * 0.14;
+      g.fillStyle = rng() < 0.5 ? hi : lo;
+      g.fillRect(rng() * w, rng() * h, 6 + rng() * 34, 4 + rng() * 18);
+    }
+    g.globalAlpha = 1;
+  }, { clampS: true, clampT: true });
+  return TEX[key];
+}
+
 function texWall(id) {
   if (TEX['wall' + id]) return TEX['wall' + id];
   const base = id === 'sewer' ? '#2e3d24' : id === 'reef' ? '#123842' : '#2c1d45';
@@ -490,7 +522,7 @@ function normalizeSettings(src) {
     cap: colorNum(s.cap, colorNum(DEFAULT_SETTINGS.cap, 0x6ff3ff)),
     brief: colorNum(s.brief, colorNum(DEFAULT_SETTINGS.brief, 0xff5a1e)),
     stroke: STROKE_KEYS.indexOf(s.stroke) >= 0 ? s.stroke : DEFAULT_SETTINGS.stroke,
-    camera: (s.camera === 'far' || s.camera === 'fp') ? s.camera : 'near',
+    camera: ['far', 'fp', 'side'].includes(s.camera) ? s.camera : 'near',
   };
 }
 
@@ -1533,6 +1565,7 @@ export function createRenderer(canvas) {
   let themeMats = null;
   let segments = [];
   let tunnelMesh = null;
+  let sideBackdrop = null;      // 侧视远景幕布（横向背景墙，做视差用）
   let floorMesh = null;
   let floorTex = null;
   let bubblePoints = null;
@@ -1550,6 +1583,8 @@ export function createRenderer(canvas) {
   let camMode = 0;              // 0 = near 追尾，1 = far 远景（damped）
   let camModeTarget = 0;
   let camFp = 0;                // 第一人称泳镜视角混合（damped）
+  let camSide = 0;              // 侧视横版视角混合（damped）
+  let sideSegHidden = false;    // 侧视时是否已隐藏隧道装饰段
   let camRoll = 0;              // near 电影感侧倾（damped）
   let camRollTarget = 0;
   let camPull = 0;              // 喷射时相机后拉/贴地（damped）
@@ -1563,6 +1598,8 @@ export function createRenderer(canvas) {
   const _fpPos = new THREE.Vector3();
   const _fpLook = new THREE.Vector3();
   const _fpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const _sidePos = new THREE.Vector3();
+  const _sideLook = new THREE.Vector3();
   const urlCam = params.get('camera');
   let surfaceRoot = null;       // 水面 + 水面上方布景
   let waterMesh = null;         // 水面主层（波纹贴图）
@@ -1912,7 +1949,7 @@ export function createRenderer(canvas) {
   function buildTheme(level) {
     if (themeRoot) { scene.remove(themeRoot); disposeGroup(themeRoot); themeRoot = null; }
     segments = [];
-    tunnelMesh = null; floorMesh = null; bubblePoints = null; trashMesh = null; finishGroup = null;
+    tunnelMesh = null; floorMesh = null; bubblePoints = null; trashMesh = null; finishGroup = null; sideBackdrop = null;
     const id = level?.theme && THEMES[level.theme] ? level.theme : 'sewer';
     themeId = id;
     const cfg = THEMES[id];
@@ -1944,6 +1981,23 @@ export function createRenderer(canvas) {
     tunnelMesh.position.set(0, CENTER3, length / 2);
     tunnelMesh.frustumCulled = false;
     root.add(tunnelMesh);
+
+    // 侧视远景幕布：横向大墙，side 模式下填充背景（近处墙面会隐藏）
+    const bdTex = texSideBack(id).clone();
+    bdTex.wrapS = THREE.RepeatWrapping;
+    bdTex.wrapT = THREE.RepeatWrapping;
+    bdTex.repeat.set(10, 3);
+    bdTex.needsUpdate = true;
+    const bdGeo = new THREE.PlaneGeometry(10 * 640, 2 * TR + 760);
+    bdGeo.userData.owned = true;
+    sideBackdrop = new THREE.Mesh(bdGeo, new THREE.MeshBasicMaterial({
+      map: bdTex, color: 0xf2ffd8, transparent: true, opacity: 0, depthWrite: false, fog: false,
+    }));
+    sideBackdrop.rotation.y = -Math.PI / 2;
+    sideBackdrop.position.set(680, CENTER3, 0);
+    sideBackdrop.visible = false;
+    sideBackdrop.frustumCulled = false;
+    root.add(sideBackdrop);
 
     // 地面水流
     floorTex = texFlow(cfg.wall);
@@ -2447,11 +2501,12 @@ export function createRenderer(canvas) {
     const px = p.x ?? 0, py = p.y ?? MIDY, pz = p.z ?? 0;
 
     // ---- 三档视角：near 追尾 / far 远景 / fp 泳镜（各自 damped，约 0.4s 平滑）----
-    const wantCam = (urlCam === 'near' || urlCam === 'far' || urlCam === 'fp') ? urlCam : gameSettings.camera;
+    const wantCam = (urlCam === 'near' || urlCam === 'far' || urlCam === 'fp' || urlCam === 'side') ? urlCam : gameSettings.camera;
     camModeTarget = wantCam === 'far' ? 1 : 0;
     camMode = damp(camMode, camModeTarget, 7, dt);
     camFp = damp(camFp, wantCam === 'fp' ? 1 : 0, 7, dt);
-    const m = camMode, f = camFp;
+    camSide = damp(camSide, wantCam === 'side' ? 1 : 0, 7, dt);
+    const m = camMode, f = camFp, sv = camSide;
     const back = lerp(TUNNEL.CAM_NEAR_BACK ?? TUNNEL.CAM_BACK, TUNNEL.CAM_FAR_BACK ?? 2450, m);
     const up = lerp(TUNNEL.CAM_NEAR_UP ?? TUNNEL.CAM_UP, TUNNEL.CAM_FAR_UP ?? 430, m);
     const lat = lerp(TUNNEL.CAM_LAT, 0.42, m);
@@ -2527,8 +2582,34 @@ export function createRenderer(canvas) {
       camLook.lerp(_fpLook, f);
     }
 
+    // ---- 侧视横版：相机在玩家侧方，视线垂直前进方向，玩家约 35% 处、全身入画 ----
+    if (sv > 0.001) {
+      const SIDE_D = 900;                                  // 侧方距离（长焦全身）
+      const sideFovV = 47;
+      const sideW = 2 * SIDE_D * Math.tan((sideFovV * Math.PI / 180) / 2);
+      const lead = sideW * 0.15;                           // 玩家移到画面 35%
+      _sidePos.set((p.z ?? 0) - SIDE_D, -(p.y ?? MIDY) + 30, (p.x ?? 0) + lead);
+      _sideLook.set(p.z ?? 0, -(p.y ?? MIDY) + 8, (p.x ?? 0) + lead);
+      camera.position.lerp(_sidePos, sv);
+      camLook.lerp(_sideLook, sv);
+      // 侧视时隐藏近处隧道壁/环形装饰（保留水面/天空/漂浮物/远端实体做视差）
+      const hideSeg = sv > 0.02;
+      if (hideSeg !== sideSegHidden) {
+        sideSegHidden = hideSeg;
+        for (const sg of segments) sg.visible = !hideSeg;
+      }
+      if (tunnelMesh) tunnelMesh.visible = !(sv > 0.55);
+      if (sideBackdrop) {
+        // 每 5 个贴图 tile 重新居中一次（保证始终盖住镜头，且接缝连续）
+        const step = 5 * 640;
+        sideBackdrop.visible = sv > 0.02;
+        sideBackdrop.material.opacity = 0.88 * sv;
+        sideBackdrop.position.z = Math.floor((p.x ?? 0) / step) * step + step * 0.5;
+      }
+    }
+
     // ---- near 电影感：横向侧倾 / 喷射后拉 + 贴地 / 速度感 ----
-    const nearW = (1 - m) * (1 - f);
+    const nearW = (1 - m) * (1 - f) * (1 - sv);
     camRollTarget = -clamp((p.vz ?? 0) * 0.00022, -0.1, 0.1) * nearW;
     camRoll = damp(camRoll, camRollTarget, 6, dt);
     camPull = damp(camPull, p.spraying ? 1 : 0, 7, dt);
@@ -2574,21 +2655,20 @@ export function createRenderer(canvas) {
     if (fx.burst > 0.02) {
       camera.rotation.z += Math.sin(time * 73.0) * 0.055 * fx.burst;
     }
-    // FOV：near 60 / far 64 / fp 78；喷射再拉伸；追尾速度越快略增
-    const baseFov = lerp(lerp(TUNNEL.FOV, 64, m), 78, f);
+    // FOV：near 60 / far 64 / fp 78 / side 47（长焦横版）；喷射再拉伸；追尾速度越快略增
+    let baseFov = lerp(lerp(TUNNEL.FOV, 64, m), 78, f);
+    baseFov = lerp(baseFov, 47, sv);
     const speedRatio = clamp01(((p.vx ?? 0) - (TUNNEL.CRUISE_MAX ?? 420)) / 830);
-    const targetFov = baseFov
-      + (p.spraying ? lerp(lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m), 8, f) : 0)
-      + speedRatio * 5 * nearW
-      + fovKick + fx.burst * 3;
+    const sprayExtra = p.spraying ? lerp(lerp(lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m), 8, f), 5, sv) : 0;
+    const targetFov = baseFov + sprayExtra + speedRatio * 5 * nearW + fovKick + fx.burst * 3;
     fovKick = Math.max(0, fovKick - dt * 26);
     camera.fov = damp(camera.fov, targetFov, 6, dt);
     camera.updateProjectionMatrix();
 
     // 风格雾：far 拉远后要放宽，否则人物被雾吃掉
     if (themeCfg) {
-      scene.fog.near = lerp(lerp(themeCfg.fogNear, themeCfg.fogNear * 2.4, m), themeCfg.fogNear * 1.15, f);
-      scene.fog.far = lerp(lerp(themeCfg.fogFar, themeCfg.fogFar * 1.85, m), themeCfg.fogFar * 1.3, f);
+      scene.fog.near = lerp(lerp(lerp(themeCfg.fogNear, themeCfg.fogNear * 2.4, m), themeCfg.fogNear * 1.15, f), themeCfg.fogNear * 0.9, sv);
+      scene.fog.far = lerp(lerp(lerp(themeCfg.fogFar, themeCfg.fogFar * 1.85, m), themeCfg.fogFar * 1.3, f), themeCfg.fogFar * 1.6, sv);
     }
 
     // ---- 泳镜遮罩 / 镜头糊屎 / 第一人称隐藏头部 ----
@@ -3160,10 +3240,15 @@ export function createRenderer(canvas) {
     titleX = 900;
     shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0; sprayMiniT = 0;
     fx.burst = 0; fx.flash = 0; fx.kick = 0; burstAge = 0; camKick = 0;
-    const startCam = (urlCam === 'near' || urlCam === 'far' || urlCam === 'fp') ? urlCam : game?.settings?.camera;
+    const startCam = (urlCam === 'near' || urlCam === 'far' || urlCam === 'fp' || urlCam === 'side') ? urlCam : game?.settings?.camera;
     camMode = startCam === 'far' ? 1 : 0;
     camModeTarget = camMode;
     camFp = startCam === 'fp' ? 1 : 0;
+    camSide = startCam === 'side' ? 1 : 0;
+    sideSegHidden = false;
+    for (const sg of segments) sg.visible = true;
+    if (tunnelMesh) tunnelMesh.visible = true;
+    if (sideBackdrop) { sideBackdrop.visible = false; sideBackdrop.material.opacity = 0; }
     camRoll = 0; camRollTarget = 0; camPull = 0;
     if (fpMaskMesh) fpMaskMesh.visible = false;
     if (fpSplatMesh) fpSplatMesh.visible = false;
@@ -3273,6 +3358,7 @@ export function createRenderer(canvas) {
     get quality() { return quality; },
     get camMode() { return camMode; },
     get camFp() { return camFp; },
+    get camSide() { return camSide; },
     fx,
     get surfaceRoot() { return surfaceRoot; },
   };
