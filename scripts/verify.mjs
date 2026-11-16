@@ -98,7 +98,7 @@ const checks = [
     record('  喷射在屏幕上留下污渍', splats > 0, `splats=${splats}`);
     record('  氧气条有数值', typeof a.oxygen === 'number' && a.oxygen > 0, `oxygen=${a.oxygen}`);
     // C 切换视角
-    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' }))`);
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' }));`);
     await page.wait(300);
     const cam = await page.json(`(() => { const g = window.__dsh.game; return { mode: g.settings.camera, label: document.querySelector('.cam-mode')?.textContent }; })()`);
     record('  C 键切换视角（far + HUD 标签）', cam.mode === 'far' && cam.label === '远景', JSON.stringify(cam));
@@ -112,7 +112,13 @@ const checks = [
     const dried = await page.eval('window.__dsh.splat.dried');
     record('  屏幕污渍会变干变硬', dried >= 3, `dried=${dried}`);
     await page.screenshot(`${OUT}/play-far.png`);
-    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' }))`);
+    // C 再按一次 → 第一人称（记得 keyup，否则输入层认为键还按着）
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' }));`);
+    await page.wait(500);
+    const fp = await page.json(`(() => { const g = window.__dsh.game; return { mode: g.settings.camera, label: document.querySelector('.cam-mode')?.textContent }; })()`);
+    record('  C 继续切到第一人称（fp + HUD 标签）', fp.mode === 'fp' && fp.label === '第一人称', JSON.stringify(fp));
+    await page.screenshot(`${OUT}/play-fp.png`);
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC' }));`);
     await page.wait(200);
     record('  喷射持续消耗粪能', Math.min(...fuelTrack) < 29, `fuel 序列 ${fuelTrack.join(',')}`);
     record('  仍在 play 场景', b.scene === 'play', b.scene);

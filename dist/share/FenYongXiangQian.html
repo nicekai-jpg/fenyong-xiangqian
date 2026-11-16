@@ -3755,6 +3755,67 @@ function texWaterShimmer(id) {
   return TEX[key];
 }
 
+/* ---------------------------- 第一人称泳镜/糊屎贴图 ---------------------------- */
+function texGoggles() {
+  if (TEX.goggles) return TEX.goggles;
+  TEX.goggles = canvasTex(512, 288, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    // 边缘暗角（泳镜镜片外是黑的）
+    const grad = g.createRadialGradient(w / 2, h * 0.5, w * 0.16, w / 2, h * 0.5, w * 0.62);
+    grad.addColorStop(0, 'rgba(0,0,0,0)');
+    grad.addColorStop(0.72, 'rgba(2,8,6,0.55)');
+    grad.addColorStop(1, 'rgba(1,4,3,0.97)');
+    g.fillStyle = grad;
+    g.fillRect(0, 0, w, h);
+    // 泳镜硅胶框
+    g.strokeStyle = 'rgba(6,14,11,0.9)';
+    g.lineWidth = 14;
+    g.beginPath(); g.ellipse(w * 0.5, h * 0.5, w * 0.47, h * 0.46, 0, 0, Math.PI * 2); g.stroke();
+    g.strokeStyle = 'rgba(30,52,44,0.5)';
+    g.lineWidth = 3;
+    g.beginPath(); g.ellipse(w * 0.5, h * 0.5, w * 0.45, h * 0.43, 0, 0, Math.PI * 2); g.stroke();
+    // 镜片水珠 / 划痕
+    const rng = mulberry32(4242);
+    for (let i = 0; i < 30; i++) {
+      g.globalAlpha = 0.05 + rng() * 0.1;
+      g.fillStyle = '#dfffe8';
+      g.beginPath();
+      g.arc(rng() * w, rng() * h, 2 + rng() * 9, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let i = 0; i < 8; i++) {
+      g.globalAlpha = 0.05 + rng() * 0.08;
+      g.strokeStyle = '#eafff0';
+      g.lineWidth = 1 + rng() * 1.5;
+      const x0 = rng() * w;
+      g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0 + (rng() - 0.5) * 90, h); g.stroke();
+    }
+    g.globalAlpha = 1;
+  }, { clampS: true, clampT: true });
+  return TEX.goggles;
+}
+
+function texLensSplat() {
+  if (TEX.lensSplat) return TEX.lensSplat;
+  TEX.lensSplat = canvasTex(512, 288, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    const rng = mulberry32(9137);
+    const cols = ['rgba(58,48,16,0.9)', 'rgba(36,30,10,0.92)', 'rgba(30,44,14,0.85)', 'rgba(70,56,20,0.8)'];
+    for (let i = 0; i < 16; i++) {
+      const x = w * (0.15 + rng() * 0.7), y = h * (0.15 + rng() * 0.7);
+      const r = 20 + rng() * 70;
+      g.fillStyle = cols[(rng() * cols.length) | 0];
+      g.beginPath(); g.ellipse(x, y, r, r * (0.6 + rng() * 0.6), rng() * 3, 0, Math.PI * 2); g.fill();
+      // 滴挂
+      if (rng() < 0.5) {
+        g.fillRect(x - 3, y, 6, 30 + rng() * 60);
+      }
+    }
+    g.globalAlpha = 1;
+  }, { clampS: true, clampT: true });
+  return TEX.lensSplat;
+}
+
 /* ========================================================================== */
 /* 共享几何 + 合并工具                                                         */
 /* ========================================================================== */
@@ -3884,7 +3945,7 @@ function normalizeSettings(src) {
     cap: colorNum(s.cap, colorNum(DEFAULT_SETTINGS.cap, 0x6ff3ff)),
     brief: colorNum(s.brief, colorNum(DEFAULT_SETTINGS.brief, 0xff5a1e)),
     stroke: STROKE_KEYS.indexOf(s.stroke) >= 0 ? s.stroke : DEFAULT_SETTINGS.stroke,
-    camera: s.camera === 'far' ? 'far' : 'near',
+    camera: (s.camera === 'far' || s.camera === 'fp') ? s.camera : 'near',
   };
 }
 
@@ -3917,20 +3978,24 @@ function createSwimmer(opts = {}) {
   kit.add(geoSph(), M(-26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN); // 肩头
   kit.add(geoSph(), M(26, 3, 60, 0, 0, 0, 7.0, 6.0, 6.4), SKIN);
   kit.add(geoCapsule(9, 10, 3, 8), M(0, 3, 76, Math.PI / 2, 0, 0), SKIN2);
-  // 头（可辨认的五官轮廓，背面能清楚看到后脑勺/泳帽）
-  kit.add(geoSph(), M(0, 5, 94, 0, 0, 0, 10.2, 10.4, 10.6), SKIN);
-  // 后脑勺深色头发（背面最显眼的辨认特征）
-  kit.add(geoSph(), M(0, 6.0, 90.5, 0, 0, 0, 10.5, 10.3, 10.2), hairCol);
-  kit.add(geoSph(), M(0, 13.6, 90, 0, 0, 0, 9.6, 4.8, 9.6), hairCol);
-  // 泳镜带（深色环带）
-  kit.add(geoTorus(12.4, 2.1, 5, 14), M(0, 6, 94, Math.PI / 2, 0, 0), DARK);
-  // 泳帽顶盖 + 队色环带（自定义泳帽色一眼可见）
-  kit.add(geoSph(), M(0, 12.6, 92, 0, 0, 0, 10.3, 5.4, 10.3), cap);
-  kit.add(geoTorus(13.0, 2.6, 4, 16), M(0, 8.2, 92, Math.PI / 2, 0, 0), cap);
-  kit.add(geoSph(), M(-4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
-  kit.add(geoSph(), M(4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
   const upper = kit.build(bodyMat);
   body.add(upper);
+
+  // 头单独成 mesh（第一人称时可隐藏，避免挡住镜头）
+  const headKit = createKit();
+  headKit.add(geoSph(), M(0, 5, 94, 0, 0, 0, 10.2, 10.4, 10.6), SKIN);
+  headKit.add(geoSph(), M(0, 6.0, 90.5, 0, 0, 0, 10.5, 10.3, 10.2), hairCol);
+  headKit.add(geoSph(), M(0, 13.6, 90, 0, 0, 0, 9.6, 4.8, 9.6), hairCol);
+  headKit.add(geoTorus(12.4, 2.1, 5, 14), M(0, 6, 94, Math.PI / 2, 0, 0), DARK);
+  headKit.add(geoSph(), M(0, 12.6, 92, 0, 0, 0, 10.3, 5.4, 10.3), cap);
+  headKit.add(geoTorus(13.0, 2.6, 4, 16), M(0, 8.2, 92, Math.PI / 2, 0, 0), cap);
+  headKit.add(geoSph(), M(-4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
+  headKit.add(geoSph(), M(4.4, 4.6, 103.2, 0, 0, 0, 2.3, 1.9, 1.1), 0x9fe8ff);
+  const headMesh = headKit.build(bodyMat);
+  body.add(headMesh);
+  const headAnchor = new THREE.Object3D();
+  headAnchor.position.set(0, 7, 96);
+  body.add(headAnchor);
 
   /* ---------------- 泳裤：独立 mesh + 破洞毛边 + 打码块 ---------------- */
   const briefKit = createKit();
@@ -3983,12 +4048,15 @@ function createSwimmer(opts = {}) {
   body.add(belly);
 
   // 手臂（上臂+前臂+手 合并）
+  // 玩家手臂单独一份材质（第一人称时可调透明度，防止糊屏）
+  const armMat = opts.fpArms ? bodyMat.clone() : bodyMat;
+  if (opts.fpArms) { armMat.transparent = true; armMat.opacity = 1; }
   function makeArm(side) {
     const k = createKit();
     k.add(geoCapsule(7, 30, 3, 8), M(0, 0, 22, Math.PI / 2, 0, 0), SKIN);
     k.add(geoCapsule(6, 26, 3, 8), M(0, -2, 52, Math.PI / 2 - 0.25, 0, 0), SKIN2);
     k.add(geoSph(), M(0, -5, 74, 0, 0, 0, 3.6, 2.6, 4.0), SKIN);
-    const m = k.build(bodyMat);
+    const m = k.build(armMat);
     m.position.set(25 * side, 3, 62);
     m.rotation.y = 0.3 * side;
     m.userData.side = side;
@@ -4110,6 +4178,7 @@ function createSwimmer(opts = {}) {
   body.add(nozzle);
 
   const phase = opts.phase ?? Math.random() * 6.28;
+  const _armTip = new THREE.Vector3();
 
   /* ------------------------- 五种泳姿姿态计算 ------------------------- */
   // 姿态字段：a*=手臂、l*=腿、b*=身体（弧度）。切换泳姿时对两套姿态做平滑插值。
@@ -4290,6 +4359,41 @@ function createSwimmer(opts = {}) {
       censor.scale.set(52 + Math.sin(t * 9) * 4, 40 + Math.sin(t * 7) * 3, 1);
     }
 
+    // ---- FP 泳镜视角：手臂/肩缩小外移，靠镜头时限制遮挡面积 ----
+    const ak = clamp01(st.fpArms ?? 0);
+    if (ak > 0.001) {
+      const armS = 1 - 0.28 * ak;
+      armL.scale.setScalar(armS);
+      armR.scale.setScalar(armS);
+      armL.position.set(-(25 + 6 * ak), 3 - 6 * ak, 62 + 2 * ak);
+      armR.position.set(25 + 6 * ak, 3 - 6 * ak, 62 + 2 * ak);
+      upper.scale.setScalar(1 - 0.22 * ak);
+      upper.position.y = -4 * ak;
+      let occ = 0;
+      if (st.camPos) {
+        for (let ai = 0; ai < 2; ai++) {
+          const arm = ai === 0 ? armL : armR;
+          arm.updateWorldMatrix(true, false);
+          _armTip.set(0, -5, 76).applyMatrix4(arm.matrixWorld);
+          const d = _armTip.distanceTo(st.camPos);
+          if (d < 150) {
+            const k2 = clamp01(d / 150);
+            arm.scale.multiplyScalar(0.62 + 0.38 * k2);
+            occ = Math.max(occ, 1 - k2);
+          }
+        }
+      }
+      if (opts.fpArms) armMat.opacity = 1 - 0.15 * clamp01(occ);
+    } else {
+      armL.scale.setScalar(1);
+      armR.scale.setScalar(1);
+      armL.position.set(-25, 3, 62);
+      armR.position.set(25, 3, 62);
+      upper.scale.setScalar(1);
+      upper.position.y = 0;
+      if (opts.fpArms) armMat.opacity = 1;
+    }
+
     // 沾屎：污渍贴片逐片出现（drawRange），整体透明度随脏度
     const grime = clamp01(st.grime ?? 0);
     for (let i = 0; i < grimeMeshes.length; i++) {
@@ -4331,7 +4435,7 @@ function createSwimmer(opts = {}) {
 
   return {
     group: root,
-    parts: { body, torso, belly, armL, armR, legL, legR, aura, jetGlow, nozzle, auraMat, jetGlowMat, briefMesh, tornMesh, censor },
+    parts: { body, upper, headMesh, headAnchor, torso, belly, armL, armR, legL, legR, aura, jetGlow, nozzle, auraMat, jetGlowMat, armMat, briefMesh, tornMesh, censor },
     update,
     get stroke() { return curStroke; },
   };
@@ -4860,8 +4964,8 @@ function createRenderer(canvas) {
     postU.uFlash.value = fx.flash;
     postU.uWave.value = fx.burst > 0.02 ? fx.burst * 0.9 : 0;
     postU.uWaveR.value = Math.min(1.1, burstAge / 0.34) * 0.75;
-    postU.uAberr.value = (quality === 'low' ? 0.005 : 0.008) * (0.3 + fx.burst * 1.7);
-    postU.uRadial.value = (quality === 'low' ? 0.06 : 0.13) * fx.burst;
+    postU.uAberr.value = (quality === 'low' ? 0.005 : 0.008) * (0.3 + fx.burst * 1.7) + fpSpray * 0.004;
+    postU.uRadial.value = Math.max((quality === 'low' ? 0.06 : 0.13) * fx.burst, fpSpray * 0.11);
     // burst 时色调：脏绿/暗金（色相 70°~120°），闪白偏黄绿；不再彩虹偏色
     if (fx.burst > 0.01) {
       _postCol.setHSL(0.19 + ((time * 0.45) % 1) * 0.14, 0.65, 0.40);
@@ -4900,6 +5004,21 @@ function createRenderer(canvas) {
   /* ---------------------- 水面 / 视角 / 换气（task-9 新增） ---------------------- */
   let camMode = 0;              // 0 = near 追尾，1 = far 远景（damped）
   let camModeTarget = 0;
+  let camFp = 0;                // 第一人称泳镜视角混合（damped）
+  let camRoll = 0;              // near 电影感侧倾（damped）
+  let camRollTarget = 0;
+  let camPull = 0;              // 喷射时相机后拉/贴地（damped）
+  let fpSpray = 0;              // fp 喷射糊镜程度（damped）
+  let fpMaskMat = null;         // 泳镜遮罩
+  let fpSplatMat = null;        // 镜头糊屎层
+  let fpMaskMesh = null;
+  let fpSplatMesh = null;
+  const _fpHead = new THREE.Vector3();
+  const _fpFwd = new THREE.Vector3();
+  const _fpPos = new THREE.Vector3();
+  const _fpLook = new THREE.Vector3();
+  const _fpEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+  const urlCam = params.get('camera');
   let surfaceRoot = null;       // 水面 + 水面上方布景
   let waterMesh = null;         // 水面主层（波纹贴图）
   let waterShimmer = null;      // 水面高光层（叠加）
@@ -4918,7 +5037,7 @@ function createRenderer(canvas) {
   let grimeT = 0;            // 本关累计喷射时间（角色沾屎）
 
   // 玩家模型可重建（自定义外观变化时）：保持 let，其余 parts 引用一律走 player.parts
-  let player = createSwimmer({ cap: DEFAULT_SETTINGS.cap, brief: DEFAULT_SETTINGS.brief, skin: DEFAULT_SETTINGS.skin, hair: DEFAULT_SETTINGS.hair, scale: 2.9 });
+  let player = createSwimmer({ cap: DEFAULT_SETTINGS.cap, brief: DEFAULT_SETTINGS.brief, skin: DEFAULT_SETTINGS.skin, hair: DEFAULT_SETTINGS.hair, scale: 2.9, fpArms: true });
   scene.add(player.group);
   let playerStyleKey = styleKeyOf(normalizeSettings(null));
   let gameSettings = normalizeSettings(null);
@@ -5116,6 +5235,24 @@ function createRenderer(canvas) {
   camera.add(speedLines);
   let lineIntensity = 0;
 
+  // 第一人称泳镜遮罩 + 镜头糊屎层（相机子物体，仅 fp 模式显示）
+  fpMaskMat = new THREE.MeshBasicMaterial({
+    map: texGoggles(), transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+  });
+  fpMaskMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.6), fpMaskMat);
+  fpMaskMesh.position.set(0, 0, -1.52);
+  fpMaskMesh.renderOrder = 995;
+  fpMaskMesh.visible = false;
+  camera.add(fpMaskMesh);
+  fpSplatMat = new THREE.MeshBasicMaterial({
+    map: texLensSplat(), transparent: true, opacity: 0, depthTest: false, depthWrite: false, side: THREE.DoubleSide,
+  });
+  fpSplatMesh = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 2.6), fpSplatMat);
+  fpSplatMesh.position.set(0, 0, -1.48);
+  fpSplatMesh.renderOrder = 996;
+  fpSplatMesh.visible = false;
+  camera.add(fpSplatMesh);
+
   /* ------------------------------ 工具 ------------------------------ */
   function setSim(obj, x, y, z) { obj.position.set(z ?? 0, -(y ?? MIDY), x ?? 0); }
 
@@ -5165,7 +5302,7 @@ function createRenderer(canvas) {
     if (key === playerStyleKey && player) return s;
     playerStyleKey = key;
     if (player) { scene.remove(player.group); disposeGroup(player.group); }
-    player = createSwimmer({ cap: s.cap, brief: s.brief, skin: s.skin, hair: s.hair, stroke: s.stroke, scale: 2.9 });
+    player = createSwimmer({ cap: s.cap, brief: s.brief, skin: s.skin, hair: s.hair, stroke: s.stroke, scale: 2.9, fpArms: true });
     scene.add(player.group);
     return s;
   }
@@ -5764,10 +5901,12 @@ function createRenderer(canvas) {
     const p = w.player;
     const px = p.x ?? 0, py = p.y ?? MIDY, pz = p.z ?? 0;
 
-    // ---- 双视角：near 追尾 / far 远景（0.4s 平滑过渡）----
-    camModeTarget = gameSettings.camera === 'far' ? 1 : 0;
+    // ---- 三档视角：near 追尾 / far 远景 / fp 泳镜（各自 damped，约 0.4s 平滑）----
+    const wantCam = (urlCam === 'near' || urlCam === 'far' || urlCam === 'fp') ? urlCam : gameSettings.camera;
+    camModeTarget = wantCam === 'far' ? 1 : 0;
     camMode = damp(camMode, camModeTarget, 7, dt);
-    const m = camMode;
+    camFp = damp(camFp, wantCam === 'fp' ? 1 : 0, 7, dt);
+    const m = camMode, f = camFp;
     const back = lerp(TUNNEL.CAM_NEAR_BACK ?? TUNNEL.CAM_BACK, TUNNEL.CAM_FAR_BACK ?? 2450, m);
     const up = lerp(TUNNEL.CAM_NEAR_UP ?? TUNNEL.CAM_UP, TUNNEL.CAM_FAR_UP ?? 430, m);
     const lat = lerp(TUNNEL.CAM_LAT, 0.42, m);
@@ -5826,7 +5965,58 @@ function createRenderer(canvas) {
       );
     }
     camLook.lerp(camLookTarget, 1 - Math.exp(-6 * dt));
+
+    // ---- FP 泳镜视角：机位在头部锚点后上方，朝前看隧道/水面（与 near/far 混合）----
+    if (f > 0.001 && player.parts.headAnchor) {
+      player.parts.headAnchor.getWorldPosition(_fpHead);
+      const yaw = player.group.rotation.y;
+      const pitch = -0.13 + clamp((p.vy ?? 0) * 0.00022, -0.05, 0.05) - (p.breathe ? 0.1 : 0);
+      _fpEuler.set(pitch, yaw, 0);
+      _fpFwd.set(0, 0, 1).applyEuler(_fpEuler);
+      _fpPos.copy(_fpHead).addScaledVector(_fpFwd, -86);
+      _fpPos.y += 76;
+      _fpPos.x += clamp((p.vz ?? 0) * 0.0004, -2, 2);
+      _fpLook.copy(_fpPos).addScaledVector(_fpFwd, 1400);
+      _fpLook.y -= 60;
+      camera.position.lerp(_fpPos, f);
+      camLook.lerp(_fpLook, f);
+    }
+
+    // ---- near 电影感：横向侧倾 / 喷射后拉 + 贴地 / 速度感 ----
+    const nearW = (1 - m) * (1 - f);
+    camRollTarget = -clamp((p.vz ?? 0) * 0.00022, -0.1, 0.1) * nearW;
+    camRoll = damp(camRoll, camRollTarget, 6, dt);
+    camPull = damp(camPull, p.spraying ? 1 : 0, 7, dt);
+    if (camPull > 0.01 && nearW > 0.01) {
+      camera.position.z -= camPull * 95 * nearW;
+      camera.position.y -= camPull * 26 * nearW;
+    }
     camera.lookAt(camLook);
+    camera.rotation.z += camRoll;
+
+    // FP 视角：自己的手臂缩一点、往外/下让出镜头，避免两坨大肉糊脸
+    if (player && player.parts && player.parts.armL && f > 0.01) {
+      if (!player._fpArmBase) {
+        player._fpArmBase = {
+          l: player.parts.armL.position.clone(),
+          r: player.parts.armR.position.clone(),
+        };
+      }
+      const sArm = 1 - 0.36 * f;
+      player.parts.armL.scale.setScalar(sArm);
+      player.parts.armR.scale.setScalar(sArm);
+      player.parts.armL.position.copy(player._fpArmBase.l);
+      player.parts.armR.position.copy(player._fpArmBase.r);
+      player.parts.armL.position.y -= 8 * f;
+      player.parts.armR.position.y -= 8 * f;
+      player.parts.armL.position.x -= 10 * f;
+      player.parts.armR.position.x += 10 * f;
+    } else if (player?.parts?.armL && player._fpArmBase) {
+      player.parts.armL.scale.setScalar(1);
+      player.parts.armR.scale.setScalar(1);
+      player.parts.armL.position.copy(player._fpArmBase.l);
+      player.parts.armR.position.copy(player._fpArmBase.r);
+    }
 
     if (shake > 0.001) {
       const sh = shake * 0.5;
@@ -5839,19 +6029,34 @@ function createRenderer(canvas) {
     if (fx.burst > 0.02) {
       camera.rotation.z += Math.sin(time * 73.0) * 0.055 * fx.burst;
     }
-    // FOV：far 更广（64）；喷射再拉伸
-    const baseFov = lerp(TUNNEL.FOV, 64, m);
-    const sprayFov = p.spraying ? lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m) : 0;
-    const targetFov = baseFov + sprayFov + fovKick + fx.burst * 3;
+    // FOV：near 60 / far 64 / fp 78；喷射再拉伸；追尾速度越快略增
+    const baseFov = lerp(lerp(TUNNEL.FOV, 64, m), 78, f);
+    const speedRatio = clamp01(((p.vx ?? 0) - (TUNNEL.CRUISE_MAX ?? 420)) / 830);
+    const targetFov = baseFov
+      + (p.spraying ? lerp(lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m), 8, f) : 0)
+      + speedRatio * 5 * nearW
+      + fovKick + fx.burst * 3;
     fovKick = Math.max(0, fovKick - dt * 26);
     camera.fov = damp(camera.fov, targetFov, 6, dt);
     camera.updateProjectionMatrix();
 
     // 风格雾：far 拉远后要放宽，否则人物被雾吃掉
     if (themeCfg) {
-      scene.fog.near = lerp(themeCfg.fogNear, themeCfg.fogNear * 2.4, m);
-      scene.fog.far = lerp(themeCfg.fogFar, themeCfg.fogFar * 1.85, m);
+      scene.fog.near = lerp(lerp(themeCfg.fogNear, themeCfg.fogNear * 2.4, m), themeCfg.fogNear * 1.15, f);
+      scene.fog.far = lerp(lerp(themeCfg.fogFar, themeCfg.fogFar * 1.85, m), themeCfg.fogFar * 1.3, f);
     }
+
+    // ---- 泳镜遮罩 / 镜头糊屎 / 第一人称隐藏头部 ----
+    const fpOn = f > 0.02;
+    fpMaskMesh.visible = fpOn;
+    fpMaskMat.opacity = f * 0.95;
+    fpSpray = damp(fpSpray, (p.spraying && f > 0.5) ? 1 : 0, 6, dt);
+    const splatAmt = clamp01((p.spraying ? 0.85 : 0) + fx.burst * 0.6 + fpSpray * 0.2);
+    fpSplatMesh.visible = fpOn && splatAmt > 0.02;
+    fpSplatMat.opacity = fpOn ? f * splatAmt * 0.72 : 0;
+    fpSplatMesh.rotation.z = Math.sin(time * 1.1) * 0.04;
+    fpSplatMesh.scale.setScalar(1 + fpSpray * 0.06);
+    if (player.parts.headMesh) player.parts.headMesh.visible = !(f > 0.55);
     rimLight.position.set(camera.position.x, camera.position.y + 200, camera.position.z + 520);
 
     updateTheme(px, dt);
@@ -5903,6 +6108,8 @@ function createRenderer(canvas) {
       poopTint: p.poopTint,
       briefWear: clamp01(p.briefWear ?? 0),
       briefLost: !!p.briefLost,
+      fpArms: camFp,
+      camPos: camera.position,
       dt,
     });
 
@@ -6239,7 +6446,8 @@ function createRenderer(canvas) {
           });
         }
       } else sprayAcc = 0;
-      lineIntensity = damp(lineIntensity, p.spraying ? 1 : 0, 8, dt);
+      const fpFast = camFp > 0.5 && (p.vx ?? 0) > 640 ? 0.45 : 0;
+      lineIntensity = damp(lineIntensity, p.spraying ? 1 : fpFast, 8, dt);
     } else lineIntensity = damp(lineIntensity, 0, 8, dt);
   }
 
@@ -6407,8 +6615,14 @@ function createRenderer(canvas) {
     titleX = 900;
     shake = 0; flashV = 0; fovKick = 0; lineIntensity = 0; sprayAcc = 0; sprayMiniT = 0;
     fx.burst = 0; fx.flash = 0; fx.kick = 0; burstAge = 0; camKick = 0;
-    camMode = game?.settings?.camera === 'far' ? 1 : 0;
+    const startCam = (urlCam === 'near' || urlCam === 'far' || urlCam === 'fp') ? urlCam : game?.settings?.camera;
+    camMode = startCam === 'far' ? 1 : 0;
     camModeTarget = camMode;
+    camFp = startCam === 'fp' ? 1 : 0;
+    camRoll = 0; camRollTarget = 0; camPull = 0;
+    if (fpMaskMesh) fpMaskMesh.visible = false;
+    if (fpSplatMesh) fpSplatMesh.visible = false;
+    if (player.parts.headMesh) player.parts.headMesh.visible = camFp <= 0.55;
     wasAboveWater = false;
     breatheFxT = 0;
     grimeT = 0;
@@ -6513,6 +6727,7 @@ function createRenderer(canvas) {
     draw, handleEvent, reset, setQuality, resize, project,
     get quality() { return quality; },
     get camMode() { return camMode; },
+    get camFp() { return camFp; },
     fx,
     get surfaceRoot() { return surfaceRoot; },
   };
@@ -10915,7 +11130,7 @@ function createUI(root, handlers = {}) {
     if (h.camLabel) {
       const cam = (game.settings && game.settings.camera) || 'near';
       if (cam !== c.cam) {
-        h.camLabel.textContent = cam === 'far' ? '远景' : '近景';
+        h.camLabel.textContent = cam === 'far' ? '远景' : cam === 'fp' ? '第一人称' : '近景';
         c.cam = cam;
       }
     }
@@ -11632,7 +11847,7 @@ function createUI(root, handlers = {}) {
     showBossIntro, showBossDown, showVictory,
     setTutorialStep, showTutorialDone,
     update, handleEvent, toast, setMuted, setHUDVisible,
-    setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : '近景'; },
+    setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : '近景'; },
   };
 }
   __exp.createUI = createUI;
@@ -11937,13 +12152,16 @@ function goNextLevel() {
 }
 
 /** 视角切换：近景追尾 / 远景全身 */
+const CAM_SEQ = ['near', 'far', 'fp'];
+const CAM_LABEL = { near: '近景（追尾）', far: '远景（看全身）', fp: '第一人称（泳镜视角）' };
 function toggleCamera() {
-  game.settings = { ...game.settings, camera: game.settings.camera === 'far' ? 'near' : 'far' };
+  const cur = CAM_SEQ.includes(game.settings.camera) ? game.settings.camera : 'near';
+  const mode = CAM_SEQ[(CAM_SEQ.indexOf(cur) + 1) % CAM_SEQ.length];
+  game.settings = { ...game.settings, camera: mode };
   saveSettings(game.settings);
-  const mode = game.settings.camera;
   ui.setCameraMode?.(mode);
-  ui.toast?.(mode === 'far' ? '视角：远景（看全身）' : '视角：近景（追尾）', 1400);
-  audio.playEvent?.({ type: 'flavor', text: mode === 'far' ? '远景' : '近景' });
+  ui.toast?.(`视角：${CAM_LABEL[mode]}`, 1400);
+  audio.playEvent?.({ type: 'flavor', text: mode });
   return mode;
 }
 
@@ -12161,6 +12379,11 @@ function frame(now) {
 const bootDelay = params.has('fast') || params.get('screen') ? 0.05 : 1.5;
 
 function applyScreenParam() {
+  const camParam = params.get('camera');
+  if (camParam === 'near' || camParam === 'far' || camParam === 'fp') {
+    game.settings = { ...game.settings, camera: camParam };
+    ui.setCameraMode?.(camParam);
+  }
   const screen = params.get('screen');
   if (!screen) return false;
   try {
