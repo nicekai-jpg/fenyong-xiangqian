@@ -10,7 +10,7 @@ import { createSplat } from './splat.js';
 
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
-import { createWorld, updateSim, useItem, ITEMS } from './sim.js';
+import { createWorld, updateSim, rollUpgradeChoices, pickUpgrade, UPGRADES } from './sim.js';
 import { LEVELS, getLevel, TUTORIAL } from './levels.js';
 
 /* ------------------------------ 启动环境 ------------------------------ */
@@ -20,7 +20,7 @@ const params = new URLSearchParams(location.search);
 
 const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
-const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'gameover', 'victory'];
+const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'gameover', 'victory'];
 
 /* ------------------------------ 选手配置 ------------------------------ */
 const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
@@ -65,6 +65,8 @@ const game = {
   muted: false,
   fx: { hitstop: 0, slow: 0 },
   campaign: { cleared: [], totalScore: 0 },
+  upgrades: {},
+  pendingNext: null,
   settings: loadSettings(),
   quality: params.get('quality') || 'high',
 };
@@ -93,6 +95,7 @@ const handlers = {
   onResume() { setScene('play'); },
   onRestart() { startLevel(game.levelIndex); },
   onNextLevel() { goNextLevel(); },
+  onPickUpgrade(id) { chooseUpgrade(id); },
   onTitle() { setScene('title'); },
   onToggleMute() { toggleMute(); },
   onToggleCamera() { toggleCamera(); },
@@ -153,6 +156,9 @@ function setScene(name) {
         audio.stopMusic?.();
         audio.playEvent?.({ type: 'bossDown' });
         break;
+      case 'upgrade':
+        ui.showUpgrade?.(rollUpgradeChoices(game), game);
+        break;
       case 'results':
         // Boss 战走 bossDown 分支时不会经过 stepSim 的 recordCampaign，这里兜底记一次
         if (game.result) recordCampaign(game.result);
@@ -205,6 +211,7 @@ function setupLevel(level) {
 function startLevel(index) {
   const level = getLevel(index);
   game.tutorial = null;
+  if (index === 0) { game.upgrades = {}; game.pendingNext = null; }
   setupLevel(level);
   setScene('intro');
   return level;
@@ -288,11 +295,20 @@ function recordCampaign(result) {
 
 function goNextLevel() {
   const next = game.levelIndex + 1;
-  if (next < LEVELS.length) {
-    startLevel(next);
-  } else {
-    setScene('victory');
-  }
+  if (next >= LEVELS.length) { setScene('victory'); return; }
+  // 关间：三选一进化，选完再开下一关
+  game.pendingNext = next;
+  setScene('upgrade');
+}
+
+/** 选完词条 → 开下一关（id 为空 = 都不要，换 300 分） */
+function chooseUpgrade(id) {
+  if (id) pickUpgrade(game, id);
+  else game.score += 300;
+  const next = game.pendingNext;
+  game.pendingNext = null;
+  if (typeof next === 'number') startLevel(next);
+  else setScene('results');
 }
 
 /** 视角切换：近景追尾 / 远景全身 */
@@ -327,7 +343,6 @@ function flushEvents() {
       audio.playEvent?.(ev);
       renderer.handleEvent?.(ev);
       ui.handleEvent?.(ev);
-      if (ev.type === 'itemWipe') splat.clear();
       splat.event(ev, game);
       if (game.scene === 'play') {
         if (ev.type === 'sprayStart') {
@@ -415,8 +430,6 @@ function handleSceneKeys() {
     case 'play':
       if (input.consume('pause')) setScene('pause');
       else if (game.tutorial?.done && input.consume('confirm')) startLevel(0);
-      if (input.consume('item1')) useItem(game, 0);
-      if (input.consume('item2')) useItem(game, 1);
       break;
     case 'pause':
       if (input.consume('pause') || input.consume('confirm')) setScene('play');
@@ -534,6 +547,12 @@ function applyScreenParam() {
     if (screen === 'title') { setScene('title'); return true; }
     if (screen === 'customize') { setScene('customize'); return true; }
     if (screen === 'tutorial') { startTutorial(); return true; }
+    if (screen === 'upgrade') {
+      game.upgrades = game.upgrades || {};
+      game.pendingNext = 1;
+      setScene('upgrade');
+      return true;
+    }
     const levelParam = params.get('level');
     let li = levelParam != null ? Number(levelParam) : screen === 'boss' ? 2 : 0;
     li = clamp(li | 0, 0, LEVELS.length - 1);
@@ -637,14 +656,14 @@ function writeStatus(dt) {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
       settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
       oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera,
-      items: game.player?.items ?? [], result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+      upgrades: game.upgrades, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, useItem, ITEMS,
+  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

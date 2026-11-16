@@ -183,11 +183,6 @@ export function createWorld(level) {
     briefWear: 0,
     briefLost: false,
     briefTear: 0,
-    items: [],
-    rocketT: 0,
-    magnetT: 0,
-    shieldT: 0,
-    itemCount: 0,
     poopTint: null,
     poopTint2: null,
     poopThin: 0,
@@ -411,41 +406,42 @@ function createBoss(def) {
 /* 主更新                                                                      */
 /* ========================================================================== */
 
-/* ------------------------------ 道具 ------------------------------ */
-export const ITEMS = {
-  rocket: { id: 'rocket', name: '窜天炮', short: '窜天炮', desc: '5 秒内喷射不耗粪能、推力更猛', color: '#ff7a3c', icon: '🚀' },
-  magnet: { id: 'magnet', name: '磁铁屎钩', short: '磁铁', desc: '6 秒内把附近食物吸过来', color: '#6ff3ff', icon: '🧲' },
-  shield: { id: 'shield', name: '防溅盾', short: '护盾', desc: '6 秒内免疫撞击伤害', color: '#b7ff6a', icon: '🛡' },
-  wipe:   { id: 'wipe', name: '高压水枪', short: '水枪', desc: '立刻冲掉屏幕上的屎', color: '#ffd76a', icon: '💦' },
-};
-const ITEM_POOL = ['rocket', 'magnet', 'shield', 'wipe'];
+/* ------------------------------ 进化词条（三选一） ------------------------------ */
+export const UPGRADES = [
+  { id: 'jet',    name: '窜天炮', icon: '🚀', max: 3, desc: '喷射推力 +18% / 级' },
+  { id: 'glide',  name: '滑水',   icon: '🌊', max: 3, desc: '巡航速度 +8% / 级' },
+  { id: 'tank',   name: '大粪量', icon: '🛢', max: 2, desc: '喷射耗粪 -25% / 级' },
+  { id: 'gut',    name: '大胃王', icon: '🍽', max: 2, desc: '吃食物得分 +20% / 级' },
+  { id: 'lungs',  name: '铁肺',   icon: '🫁', max: 2, desc: '氧气上限 +25、回氧 +30% / 级' },
+  { id: 'magnet', name: '磁铁鼻', icon: '🧲', max: 1, desc: '附近食物自动被吸过来' },
+  { id: 'armor',  name: '防溅皮', icon: '🛡', max: 2, desc: '受击伤害 -30% / 级' },
+];
+const UPGRADE_MAP = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
-/** 使用道具（slot: 0/1）；成功后返回道具 id */
-export function useItem(game, slot) {
-  const p = game.world?.player;
-  if (!p || !Array.isArray(p.items)) return null;
-  const id = p.items[slot];
-  if (!id) return null;
-  p.items.splice(slot, 1);
-  if (id === 'rocket') p.rocketT = 5;
-  else if (id === 'magnet') p.magnetT = 6;
-  else if (id === 'shield') p.shieldT = 6;
-  else if (id === 'wipe') game.events.push({ type: 'itemWipe', x: p.x, y: p.y, z: p.z });
-  game.events.push({ type: 'itemUse', item: id, x: p.x, y: p.y, z: p.z });
-  return id;
+function upCount(game, id) {
+  return (game.upgrades && game.upgrades[id]) || 0;
 }
 
-/** 获得道具（最多 2 格，满了折算分数） */
-function giveItem(game, p, id) {
-  p.items = Array.isArray(p.items) ? p.items : [];
-  if (p.items.length < 2) {
-    p.items.push(id);
-    game.events.push({ type: 'itemGet', item: id, x: p.x, y: p.y, z: p.z });
-  } else {
-    const bonus = 120;
-    game.score += bonus;
-    game.events.push({ type: 'flavor', text: `道具满了，${ITEMS[id]?.name ?? id} 换成 +${bonus} 分` });
+/** 随机抽 3 个还没满级的词条 */
+export function rollUpgradeChoices(game) {
+  const owned = game.upgrades || {};
+  const pool = UPGRADES.filter((u) => (owned[u.id] || 0) < u.max);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    [pool[i], pool[j]] = [pool[j], pool[i]];
   }
+  return pool.slice(0, 3);
+}
+
+/** 选一个词条（本局永久叠加） */
+export function pickUpgrade(game, id) {
+  if (!UPGRADE_MAP[id]) return null;
+  game.upgrades = game.upgrades || {};
+  const cur = game.upgrades[id] || 0;
+  if (cur >= UPGRADE_MAP[id].max) return null;
+  game.upgrades[id] = cur + 1;
+  game.events.push({ type: 'upgrade', id, level: game.upgrades[id], name: UPGRADE_MAP[id].name });
+  return game.upgrades[id];
 }
 
 /* 泳姿手感修正（由 main.js 写入 game.settings.stroke；纯 sim 运行时默认 free） */
@@ -532,12 +528,8 @@ function updatePlayer(game, input, dt) {
     }
     game.stats.briefWear = Math.max(game.stats.briefWear ?? 0, p.briefWear);
   }
-  // 道具计时
-  p.rocketT = Math.max(0, (p.rocketT ?? 0) - dt);
-  p.magnetT = Math.max(0, (p.magnetT ?? 0) - dt);
-  p.shieldT = Math.max(0, (p.shieldT ?? 0) - dt);
-  // 磁铁：把附近食物吸过来
-  if (p.magnetT > 0) {
+  // 词条「磁铁鼻」：常驻小范围吸附
+  if (upCount(game, 'magnet') > 0) {
     for (const f of w.foods) {
       if (f.eaten) continue;
       const dx = p.x - f.x, dy = p.y - f.y, dz = p.z - f.z;
@@ -553,8 +545,9 @@ function updatePlayer(game, input, dt) {
   const surfaceY = w.surfaceY ?? TUNNEL.SURFACE;
   const nearSurface = p.y < surfaceY + TUNNEL.OXYGEN_NEAR;
   const wasLow = p.oxygenLow;
+  const o2Max = TUNNEL.OXYGEN_MAX + 25 * upCount(game, 'lungs');
   if (nearSurface) {
-    p.oxygen = Math.min(TUNNEL.OXYGEN_MAX, p.oxygen + TUNNEL.OXYGEN_REFILL * dt);
+    p.oxygen = Math.min(o2Max, p.oxygen + TUNNEL.OXYGEN_REFILL * (1 + 0.3 * upCount(game, 'lungs')) * dt);
     p.breathe = true;
     p.breathT += dt;
     if (p.breathT >= 1.7) {
@@ -566,6 +559,7 @@ function updatePlayer(game, input, dt) {
     p.breathT = 0;
     p.oxygen = Math.max(0, p.oxygen - TUNNEL.OXYGEN_DRAIN * dt);
   }
+  if (p.oxygen > o2Max) p.oxygen = o2Max;
   p.oxygenLow = p.oxygen < 25;
   if (p.oxygenLow && !wasLow) {
     game.events.push({ type: 'flavor', text: '氧气不足！快浮上去换气（水面有氧气条）' });
@@ -584,7 +578,7 @@ function updatePlayer(game, input, dt) {
   const iy = clamp((input.axisY ?? 0) * control, -1, 1);
 
   const sk = STROKE_MUL[game.settings?.stroke] || STROKE_MUL.free;
-  const cruiseBase = PHYS.CRUISE_MAX * sk.cruise;
+  const cruiseBase = PHYS.CRUISE_MAX * sk.cruise * (1 + 0.08 * upCount(game, 'glide'));
 
   // —— 1) 左右（z）/ 上下（y）：速度目标 + 阻尼，跟手 ——
   const latMax = PHYS.LAT_MAX * sk.lat * (1 - PHYS.BULK_LAT * bulk);
@@ -595,8 +589,7 @@ function updatePlayer(game, input, dt) {
   // —— 2) 自动向前巡航 + 喷射加速 ——
   p.sprayRest = (p.sprayRest ?? 1) + dt;
   const od = p.overdrive > 0 ? 1.25 : 1;
-  const rocket = (p.rocketT ?? 0) > 0;
-  const canSpray = !!input.spray && (rocket || p.fuel > PHYS.SPRAY_MIN_FUEL);
+  const canSpray = !!input.spray && p.fuel > PHYS.SPRAY_MIN_FUEL;
   if (canSpray) {
     if (!p.spraying) {
       p.spraying = true;
@@ -609,7 +602,7 @@ function updatePlayer(game, input, dt) {
     }
     const burst = p.sprayBurstT > 0 ? TUNING.sprayBurstThrust : 1;
     p.sprayBurstT = Math.max(0, (p.sprayBurstT ?? 0) - dt);
-    p.vx += PHYS.SPRAY_ACC3 * (1 + PHYS.BULK_THRUST * bulk * TUNING.bulkThrustScale) * od * burst * (rocket ? 1.7 : 1) * dt;
+    p.vx += PHYS.SPRAY_ACC3 * (1 + 0.18 * upCount(game, 'jet')) * (1 + PHYS.BULK_THRUST * bulk * TUNING.bulkThrustScale) * od * burst * dt;
     // 喷射顶速由“推重比”决定：持续喷射会稳定在 sprayTarget 附近，
     // 而不是一路顶到 SPRAY_MAX（否则 3D 关卡 20 秒就冲完了）。
     // 体型越大 / 超载时目标更高，短时间仍能摸到 SPRAY_MAX 的爆发感。
@@ -622,7 +615,7 @@ function updatePlayer(game, input, dt) {
     }
     const sprayMax = PHYS.SPRAY_MAX * (1 + TUNING.sprayMaxBulk * bulk) * od;
     p.vx = Math.min(p.vx, sprayMax);
-    p.fuel = Math.max(0, p.fuel - PHYS.SPRAY_FUEL * TUNING.sprayFuelMul * (rocket ? 0.12 : 1) * dt);
+    p.fuel = Math.max(0, p.fuel - PHYS.SPRAY_FUEL * TUNING.sprayFuelMul * Math.max(0.35, 1 - 0.25 * upCount(game, 'tank')) * dt);
     // 喷射升数统计归模拟层（纯 sim 运行也有数据）
     game.stats.sprayLiters = (game.stats.sprayLiters ?? 0) + TUNING.literRate * dt;
 
@@ -778,17 +771,12 @@ function eatFood(game, p, f) {
   p.comboTimer = comboWindowFor(p.combo);
   game.stats.maxCombo = Math.max(game.stats.maxCombo ?? 0, p.combo);
   const mult = comboMult(p.combo);
-  const gain = Math.round(def.points * mult);
+  const gain = Math.round(def.points * mult * (1 + 0.2 * upCount(game, 'gut')));
   game.score += gain;
   game.world.eatenCount++;
   game.stats.eaten = (game.stats.eaten ?? 0) + 1;
   game.stats.foodsByType = game.stats.foodsByType ?? {};
   game.stats.foodsByType[def.id] = (game.stats.foodsByType[def.id] ?? 0) + 1;
-
-  // 道具掉落：特殊食物必掉，普通食物每 12 个掉一个
-  p.itemCount = (p.itemCount ?? 0) + 1;
-  const dropItem = special ? 1 : (p.itemCount % 12 === 0 ? 1 : 0);
-  if (dropItem) giveItem(game, p, ITEM_POOL[(Math.random() * ITEM_POOL.length) | 0]);
 
   game.events.push({
     type: 'eat',
@@ -828,13 +816,9 @@ function updateCombo(game, dt) {
 }
 
 export function hurtPlayer(game, dmg, src) {
+  dmg = dmg * Math.max(0.2, 1 - 0.3 * upCount(game, 'armor'));
   const p = game.world.player;
   if (p.inv > 0 || game.dead) return;
-  if ((p.shieldT ?? 0) > 0) {
-    p.inv = 0.25;
-    game.events.push({ type: 'shieldBlock', x: p.x, y: p.y, z: p.z });
-    return;
-  }
   p.hp = Math.max(0, p.hp - dmg);
   p.inv = PHYS.INV_TIME;
   p.hitFlash = 1;
@@ -1499,9 +1483,6 @@ function sanitize(game) {
   p.bulk = clamp(p.bulk, 0, PHYS.BULK_MAX);
   p.hp = clamp(p.hp, 0, PHYS.HP_MAX);
   p.oxygen = clamp(p.oxygen, 0, TUNNEL.OXYGEN_MAX);
-  p.rocketT = clamp(p.rocketT ?? 0, 0, 10);
-  p.magnetT = clamp(p.magnetT ?? 0, 0, 10);
-  p.shieldT = clamp(p.shieldT ?? 0, 0, 10);
   p.briefWear = clamp(p.briefWear ?? 0, 0, 1);
   p.x = Math.max(120, p.x);
   p.y = clamp(p.y, b.top + p.r, b.bottom - p.r);

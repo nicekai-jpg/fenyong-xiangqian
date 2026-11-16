@@ -57,11 +57,14 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 /* ============================================================================
  * createUI
  * ========================================================================== */
-const ITEM_META = {
-  rocket: { name: '窜天炮', icon: '🚀', color: '#ff7a3c' },
-  magnet: { name: '磁铁屎钩', icon: '🧲', color: '#6ff3ff' },
-  shield: { name: '防溅盾', icon: '🛡', color: '#b7ff6a' },
-  wipe:   { name: '高压水枪', icon: '💦', color: '#ffd76a' },
+const UPGRADE_META = {
+  jet:    { name: '窜天炮', icon: '🚀' },
+  glide:  { name: '滑水',   icon: '🌊' },
+  tank:   { name: '大粪量', icon: '🛢' },
+  gut:    { name: '大胃王', icon: '🍽' },
+  lungs:  { name: '铁肺',   icon: '🫁' },
+  magnet: { name: '磁铁鼻', icon: '🧲' },
+  armor:  { name: '防溅皮', icon: '🛡' },
 };
 
 export function createUI(root, handlers = {}) {
@@ -313,6 +316,7 @@ export function createUI(root, handlers = {}) {
           </div>
           <div class="thin-bar bulk-bar"><i class="thin-fill bulk-fill"></i></div>
           <div class="bulk-note">吃得越多，喷得越猛，也越沉</div>
+          <div class="upgrade-line mono"></div>
           <div class="hud-corner"></div>
         </section>
 
@@ -360,11 +364,6 @@ export function createUI(root, handlers = {}) {
           </div>
         </section>
 
-        <section class="hud-items">
-          <div class="item-slot" data-i="0"><kbd>Q</kbd><span class="item-icon">·</span><span class="item-name">空</span></div>
-          <div class="item-slot" data-i="1"><kbd>E</kbd><span class="item-icon">·</span><span class="item-name">空</span></div>
-        </section>
-
         <div class="overdrive" hidden><b>超载喷射</b><span class="mono">OVERDRIVE</span></div>
 
         <div class="hud-hint">
@@ -373,7 +372,6 @@ export function createUI(root, handlers = {}) {
           <div class="hint-row"><kbd>↑</kbd><kbd>↓</kbd><span>上浮下潜</span></div>
           <div class="hint-row"><kbd class="wide">空格</kbd><span>按住喷射</span></div>
           <div class="hint-row"><kbd>C</kbd><span>切换视角</span><kbd>M</kbd><span>静音</span></div>
-          <div class="hint-row"><kbd>Q</kbd><kbd>E</kbd><span>用道具</span></div>
           <div class="hint-row"><kbd>P</kbd><kbd>Esc</kbd><span>暂停</span></div>
         </div>
       </div>
@@ -397,7 +395,7 @@ export function createUI(root, handlers = {}) {
       o2Fill: screen.querySelector('.o2-fill'),
       o2Num: screen.querySelector('.o2-num'),
       o2Row: screen.querySelector('.hud-oxygen'),
-      itemSlots: Array.from(screen.querySelectorAll('.item-slot')),
+      upgradeLine: screen.querySelector('.upgrade-line'),
       camLabel: screen.querySelector('.cam-mode'),
       bulkPanel: screen.querySelector('.hud-bulk'),
       bulkFill: screen.querySelector('.bulk-fill'),
@@ -485,29 +483,17 @@ export function createUI(root, handlers = {}) {
         c.o2 = o2;
       }
     }
-    /* ---- 道具槽 ---- */
-    if (h.itemSlots) {
-      const items = (p.items && p.items.length) ? p.items : [];
-      const key = items.join(',') || '';
-      if (key !== c.items) {
-        h.itemSlots.forEach((slot, i) => {
-          const id = items[i];
-          const meta = id ? ITEM_META[id] : null;
-          slot.classList.toggle('has', !!meta);
-          const icon = slot.querySelector('.item-icon');
-          const name = slot.querySelector('.item-name');
-          if (meta) {
-            icon.textContent = meta.icon;
-            icon.style.color = meta.color;
-            name.textContent = meta.name;
-            slot.style.setProperty('--item-color', meta.color);
-          } else {
-            icon.textContent = '·';
-            icon.style.color = 'rgba(244,239,227,.25)';
-            name.textContent = '空';
-          }
-        });
-        c.items = key;
+    /* ---- 词条 ---- */
+    if (h.upgradeLine) {
+      const ups = game.upgrades || {};
+      const key = JSON.stringify(ups);
+      if (key !== c.upgrades) {
+        const parts = Object.keys(ups).filter((k) => ups[k] > 0).map((k) => {
+          const def = UPGRADE_META[k];
+          return def ? `${def.icon}${def.name}×${ups[k]}` : '';
+        }).filter(Boolean);
+        h.upgradeLine.textContent = parts.length ? `词条 ${parts.join(' ')}` : '';
+        c.upgrades = key;
       }
     }
 
@@ -946,6 +932,41 @@ export function createUI(root, handlers = {}) {
    * 事件反馈（只处理 play 中的 HUD 反馈，其它场景安全忽略）
    * ======================================================================== */
   /* ==========================================================================
+   * UPGRADE —— 关卡间三选一进化
+   * ======================================================================== */
+  function showUpgrade(choices, game) {
+    clear('upgrade');
+    const owned = game?.upgrades || {};
+    const list = Array.isArray(choices) ? choices : [];
+    screen.innerHTML = `
+      <div class="upg-screen">
+        <div class="upg-head">
+          <div class="upg-kicker mono">MUTATION · 进化选择</div>
+          <h2 class="upg-title">三选一，长点本事</h2>
+          <div class="upg-sub">选一个永久词条带进下一关（可叠加）；都不要就换 300 分。</div>
+        </div>
+        <div class="upg-cards"></div>
+        <div class="upg-note mono">点击卡片选择 · 当前关卡 ${((game?.levelIndex ?? 0) + 1)} 已完成</div>
+      </div>`;
+    const box = screen.querySelector('.upg-cards');
+    list.forEach((u) => {
+      const lv = owned[u.id] || 0;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'upg-card clickable';
+      card.innerHTML = `
+        <span class="upg-icon">${u.icon ?? '🧬'}</span>
+        <span class="upg-name">${esc(u.name)}</span>
+        <span class="upg-desc">${esc(u.desc)}</span>
+        <span class="upg-lv mono">${lv > 0 ? `已有 ×${lv}` : '未拥有'} · 上限 ${u.max}</span>`;
+      card.addEventListener('click', () => call('onPickUpgrade', u.id));
+      box.appendChild(card);
+    });
+    const skip = mkBtn('', '<span class="btn-main">都不要</span><span class="btn-sub mono">SKIP · +300 分</span>', () => call('onPickUpgrade', null));
+    screen.querySelector('.upg-screen').appendChild(skip);
+  }
+
+  /* ==========================================================================
    * TUTORIAL —— 新手教程卡片
    * ======================================================================== */
   function attachTutorialCard(game) {
@@ -1229,7 +1250,7 @@ export function createUI(root, handlers = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
-    setTutorialStep, showTutorialDone,
+    setTutorialStep, showTutorialDone, showUpgrade,
     update, handleEvent, toast, setMuted, setHUDVisible,
     setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };

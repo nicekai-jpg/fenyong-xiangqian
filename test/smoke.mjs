@@ -1,7 +1,7 @@
 // 模拟层冒烟测试（3D 追尾版）：纯 Node 跑，不需要浏览器。
 // 用法：node test/smoke.mjs
 import assert from 'node:assert/strict';
-import { createWorld, updateSim, useItem, hurtPlayer } from '../src/sim.js';
+import { createWorld, updateSim, hurtPlayer, rollUpgradeChoices, pickUpgrade, UPGRADES } from '../src/sim.js';
 import { LEVELS } from '../src/levels.js';
 import { PHYS, TUNNEL } from '../src/config.js';
 
@@ -25,7 +25,7 @@ function makeGame(levelIndex) {
 const KNOWN_EVENTS = new Set(['eat', 'combo', 'spray', 'sprayStart', 'sprayEnd', 'hurt', 'death',
   'rivalSpray', 'rivalEat', 'rivalFinish', 'bossIntro', 'bossPhase', 'bossHit', 'bossDrop',
   'toiletJet', 'bossDown', 'finish', 'flavor', 'breath',
-  'itemGet', 'itemUse', 'itemWipe', 'shieldBlock', 'briefTear', 'briefLost']);
+  'upgrade', 'briefTear', 'briefLost']);
 
 /** 3D 笨 bot：横向/纵向追最近的食物，粪能够就喷 */
 function botInput(game, spray = true) {
@@ -228,39 +228,6 @@ test('水面与换气：贴水面回氧、潜深耗氧、氧气有限', () => {
   assert.ok(breath, '没有触发 breath 换气事件');
 });
 
-test('道具：吃特殊食物会掉道具，使用后生效（火箭/磁铁/护盾）', () => {
-  const game = makeGame(0);
-  const p = game.world.player;
-  p.items = [];
-  // 特殊食物必掉
-  const specialFood = game.world.foods.find((f) => f.def.special) ?? game.world.foods[0];
-  specialFood.def = { ...specialFood.def, special: 'power' };
-  specialFood.x = p.x + 6; specialFood.y = p.y; specialFood.z = p.z;
-  run(game, 0.3);
-  assert.ok(p.items.length >= 1, `吃特殊食物没掉道具: ${p.items}`);
-  // 火箭：喷射更猛、不耗粪
-  p.items = ['rocket'];
-  const rocket = useItem(game, 0);
-  assert.strictEqual(rocket, 'rocket');
-  assert.ok(p.rocketT > 4, 'rocketT 没生效');
-  // 护盾：免疫伤害
-  p.items = ['shield'];
-  useItem(game, 0);
-  const hp0 = p.hp;
-  p.inv = 0;
-  hurtPlayer(game, 20, { type: 'rock', x: p.x + 10, y: p.y, z: p.z });
-  assert.strictEqual(p.hp, hp0, '护盾没挡住伤害');
-  // 磁铁：食物被吸近（把一块食物放在 700px 外，看距离是否快速缩短）
-  p.items = ['magnet'];
-  useItem(game, 0);
-  const f = game.world.foods.find((x) => !x.eaten);
-  f.x = p.x + 800; f.y = p.y; f.z = p.z;
-  const fx0 = f.x;
-  run(game, 0.05);
-  assert.ok(!f.eaten, '磁铁测试食物被提前吃掉');
-  assert.ok(f.x < fx0 - 2, `磁铁没吸食物: ${fx0} -> ${f.x}`);
-});
-
 test('裤衩子磨损：喷久了会破、会喷飞，结算带数据', () => {
   const game = makeGame(0);
   const p = game.world.player;
@@ -281,12 +248,43 @@ test('裤衩子磨损：喷久了会破、会喷飞，结算带数据', () => {
   assert.ok(tear, '没发 briefTear 事件');
   assert.ok(p.briefLost || p.briefWear >= 1, '喷久了裤衩子没破完');
   assert.ok(lost, '没发 briefLost 事件');
-  // 结算带裤衩子数据
   p.x = game.world.finishX + 10;
   updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
   assert.ok(game.result, '没有结算');
   assert.ok(game.result.stats.brief && game.result.stats.brief.wear >= 0.9, '结算没带裤衩子数据');
   assert.ok(game.result.stats.brief.lost, '结算裤衩子已喷飞标记丢了');
+});
+
+test('进化词条：抽 3 个、选中生效、满级封顶', () => {
+  const game = makeGame(0);
+  game.upgrades = {};
+  const choices = rollUpgradeChoices(game);
+  assert.strictEqual(choices.length, 3, `抽词条数量不对: ${choices.length}`);
+  assert.strictEqual(new Set(choices.map((c) => c.id)).size, 3, '抽到重复词条');
+  const id = choices[0].id;
+  const lvl = pickUpgrade(game, id);
+  assert.strictEqual(lvl, 1, '选词条没生效');
+  assert.strictEqual(game.upgrades[id], 1);
+  assert.ok(game.events.some((e) => e.type === 'upgrade'), '没发 upgrade 事件');
+  // 叠到满级后不再出现
+  const def = UPGRADES.find((u) => u.id === id);
+  for (let i = 1; i < def.max; i++) pickUpgrade(game, id);
+  assert.strictEqual(game.upgrades[id], def.max);
+  assert.strictEqual(pickUpgrade(game, id), null, '满级还能选');
+  const again = rollUpgradeChoices(game).map((c) => c.id);
+  assert.ok(!again.includes(id), '满级词条还出现在选项里');
+  // 滑水：装上 3 级后巡航应更快
+  game.upgrades = { glide: 3 };
+  const p = game.world.player;
+  const x0 = p.x;
+  run(game, 2, { input: () => ({ axisX: 0, axisY: 0, spray: false }) });
+  const fast = p.x - x0;
+  const game2 = makeGame(0);
+  const p2 = game2.world.player;
+  game2.upgrades = {};
+  const x1 = p2.x;
+  run(game2, 2, { input: () => ({ axisX: 0, axisY: 0, spray: false }) });
+  assert.ok(fast > p2.x - x1 + 40, `滑水词条没加速: ${fast.toFixed(0)} vs ${(p2.x - x1).toFixed(0)}`);
 });
 
 test('对手 AI 会向前游并吃食（10 秒推进 > 900px）', () => {

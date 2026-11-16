@@ -27,6 +27,7 @@ const stateExpr = `(() => {
     result: g.result ? { score: Math.round(g.result.score), rating: g.result.rating?.key, place: g.result.place, time: +g.result.time.toFixed(1), rows: g.result.ranking?.length ?? 0, liters: g.result.stats?.sprayedLiters } : null,
     settings: g.settings || null,
     oxygen: p ? +p.oxygen.toFixed(1) : null, cameraMode: g.settings?.camera || null,
+    levelIndex: g.levelIndex, upgrades: g.upgrades || {}, items: p?.items ?? [],
     fatal: !document.getElementById('fatal')?.hidden,
     uiChars: document.getElementById('ui')?.textContent.length ?? 0,
   };
@@ -187,6 +188,9 @@ const checks = [
       const s = await page.json(stateExpr);
       record('  进入结算页', s.scene === 'results', `scene=${s.scene}`);
       await page.eval('window.__dsh.handlers.onNextLevel()');
+      await page.wait(500);
+      // 关卡之间会先出「三选一进化」，随便选一个
+      await page.eval(`(() => { const c = document.querySelector('.upg-card'); if (c) c.click(); return true; })()`);
       await page.wait(700);
       await page.eval('window.__dsh.setScene("play")');
       await page.wait(250);
@@ -211,29 +215,24 @@ const checks = [
 
 
 
-  ['道具系统', async () => withPage('道具：拾取/槽位/Q E 使用', '?fast=1&screen=play&sim=100', async (page) => {
-    await page.wait(800);
-    await page.eval(`(() => { const g = window.__dsh.game; g.player.items = ['rocket', 'shield']; return true; })()`);
-    await page.wait(300);
-    const slots = await page.eval(`document.querySelectorAll('.item-slot.has').length`);
-    record('  HUD 显示 2 个道具槽', slots === 2, `slots=${slots}`);
-    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyQ' }))`);
-    await page.wait(350);
-    const after = await page.json(`(() => { const g = window.__dsh.game; return { items: g.player.items, rocketT: g.player.rocketT, slots: document.querySelectorAll('.item-slot.has').length }; })()`);
-    record('  Q 使用窜天炮并生效', after.rocketT > 3 && after.slots === 1, JSON.stringify(after));
-    // 特殊食物必掉道具
-    const drop = await page.json(`(() => {
-      const g = window.__dsh.game, p = g.player;
-      p.items = [];
-      const f = g.world.foods.find((x) => !x.eaten);
-      f.def = { ...f.def, special: 'power' };
-      f.x = p.x + 6; f.y = p.y; f.z = p.z;
-      return { before: p.items.length };
-    })()`);
-    await page.wait(700);
-    const got = await page.eval('window.__dsh.game.player.items.length');
-    record('  吃特殊食物掉道具', got >= 1, `${JSON.stringify(drop)} → items=${got}`);
-    await page.screenshot(`${OUT}/items.png`);
+  ['进化词条', async () => withPage('进化：关卡间三选一 → 选中生效', '?fast=1&screen=upgrade', async (page) => {
+    await page.wait(900);
+    const a = await page.json(stateExpr);
+    record('  进入升级场景', a.scene === 'upgrade', a.scene);
+    const cards = await page.eval(`document.querySelectorAll('.upg-card').length`);
+    record('  出现 3 个词条', cards === 3, `cards=${cards}`);
+    const first = await page.eval(`(() => { const c = document.querySelector('.upg-card'); return c ? c.querySelector('.upg-name')?.textContent : null; })()`);
+    await page.screenshot(`${OUT}/upgrade.png`);
+    await page.eval(`(() => { const c = document.querySelector('.upg-card'); c && c.click(); return true; })()`);
+    await page.wait(900);
+    const b = await page.json(stateExpr);
+    const ups = b.upgrades || {};
+    record('  选中后进入下一关', (b.scene === 'intro' || b.scene === 'play') && b.levelIndex === 1, `scene=${b.scene} level=${b.levelIndex}`);
+    record('  词条已生效记录', Object.keys(ups).length >= 1, JSON.stringify(ups));
+    await page.eval(`window.__dsh.setScene('play')`);
+    await page.wait(400);
+    const line = await page.eval(`document.querySelector('.upgrade-line')?.textContent || ''`);
+    record('  HUD 显示词条', /词条/.test(line), `line=${line}`);
   })],
 
   ['爆发冲击', async () => withPage('爆发冲击：顿帧/慢镜/闪白/后处理', '?fast=1&screen=play&sim=120', async (page) => {
