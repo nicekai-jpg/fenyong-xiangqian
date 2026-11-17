@@ -100,6 +100,18 @@ open http://127.0.0.1:8123/
 |---|---|
 | ![水雷](screenshots/48-mine.png) | ![闸门](screenshots/49-gate.png) |
 
+v4.1 下水道三件套：排污管冲水、老鼠、掉落井盖，外加顺流/逆流带。
+
+| 排污管冲水 | 老鼠 |
+|---|---|
+| ![排污管](screenshots/52-pipejet.png) | ![老鼠](screenshots/53-rat.png) |
+
+| 井盖 | 顺流带 |
+|---|---|
+| ![井盖](screenshots/54-manhole.png) | ![顺流](screenshots/55-current.png) |
+
+键盘操作：选关按 `1/2/3`，结算按 `ENTER` 再来、`N` 下一张、`ESC` 选关；手机上有暂停按钮，结算可「复制战绩」。
+
 | 冲刺中 | 喷多了会瞎 |
 |---|---|
 | ![冲刺](screenshots/42-sprint.png) | ![盲区](screenshots/43-sprint-blind.png) |

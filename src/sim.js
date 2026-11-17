@@ -223,6 +223,26 @@ export function createWorld(level) {
           dmg: 0, slow: TUNING.trashDrag, phase: rng.range(0, TAU),
           baseY: spot.y, baseZ: spot.z,
         });
+      } else if (hz.type === 'rat') {
+        const r = rng.range(14, 20);
+        world.hazards.push({
+          id: `rat-${i}`, type: 'rat', x: spot.x, y: spot.y, z: spot.z, r,
+          hitR: r * 1.2, dmg: 6, vx: -rng.range(120, 220), vy: rng.range(-30, 30),
+          phase: rng.range(0, TAU), baseY: spot.y, alive: true,
+        });
+      } else if (hz.type === 'pipejet') {
+        world.hazards.push({
+          id: `pipe-${i}`, type: 'pipejet', x: spot.x, y: spot.y, z: spot.z,
+          r: 34, hitR: 40, dmg: 10, alive: true, life: 0, cool: rng.range(0, 2.4),
+          jetT: 0, phase: rng.range(0, TAU), baseY: spot.y, baseZ: spot.z,
+          dirZ: rng() < 0.5 ? 1 : -1,
+        });
+      } else if (hz.type === 'manhole') {
+        world.hazards.push({
+          id: `manhole-${i}`, type: 'manhole', x: spot.x, y: spot.y, z: spot.z,
+          r: rng.range(52, 70), hitR: 60, dmg: 12, alive: true,
+          vx: 0, vy: rng.range(140, 240), phase: rng.range(0, TAU), baseY: spot.y,
+        });
       } else if (hz.type === 'mine') {
         const r = rng.range(40, 54);
         world.hazards.push({
@@ -246,6 +266,19 @@ export function createWorld(level) {
           dmg: 1, phase: rng.range(0, TAU),
         });
       }
+    }
+  }
+
+  // 水流带（顺流 +1 / 逆流 -1）
+  world.currents = [];
+  if (level.sprint) {
+    for (let i = 0; i < (level.currentCount ?? 5); i++) {
+      const cx = 3000 + i * (level.currentEvery ?? 9000) + rng.range(-300, 300);
+      const dir = i % 3 === 2 ? -1 : 1;
+      world.currents.push({
+        id: `current-${i}`, x: cx, y: clamp(rng.range(bounds.top + 200, bounds.bottom - 200), bounds.top + 200, bounds.bottom - 200),
+        z: rng.range(-120, 120), r: 260, dir, strength: dir > 0 ? 420 : 320,
+      });
     }
   }
 
@@ -739,6 +772,8 @@ function updatePlayer(game, input, dt) {
   // —— 7) 障碍碰撞（净化网/垃圾是环境减速，礁石/电鳗/冲水弹才掉血）——
   for (const h of w.hazards) {
     if (h.type === 'mine' && h.alive === false) continue;
+    if ((h.type === 'rat' || h.type === 'manhole') && h.alive === false) continue;
+    if (h.type === 'pipejet' && h.jetT <= 0) continue;
     const hr = h.hitR ?? h.r;
     const dd = d3(p.x, p.y, p.z, h.x, h.y, h.z ?? 0);
     if (h.type === 'filter' || h.type === 'trash') {
@@ -754,6 +789,16 @@ function updatePlayer(game, input, dt) {
     if (p.inv > 0) continue;
     if (dd < p.r + hr) {
       const heavy = h.type === 'mine' || h.type === 'gate';
+      if (h.type === 'rat' || h.type === 'manhole' || h.type === 'pipejet') {
+        // 老鼠/井盖/水柱：撞了掉速（不重罚但打断节奏）
+        p.vx *= 0.55;
+        p.vy += (h.type === 'manhole' ? 120 : 60);
+        game.events.push({ type: 'slam', x: p.x, y: p.y, z: p.z });
+        if (p.inv <= 0) hurtPlayer(game, h.dmg ?? 8, h);
+        if (h.type === 'rat' || h.type === 'manhole') h.alive = false;
+        if (game.dead) return;
+        continue;
+      }
       if (w.sprint) {
         // 冲刺模式：撞上就是重罚——掉速 + 眩晕，盲区瞎冲必吃瘪
         p.vx *= heavy ? 0.2 : 0.32;
@@ -767,6 +812,15 @@ function updatePlayer(game, input, dt) {
         hurtPlayer(game, h.type === 'jet' ? (h.dmg || TUNING.bossJetDmg) : PHYS.HIT_DMG, h);
       }
       if (game.dead) return;
+    }
+  }
+
+  // —— 7.4) 水流带：顺流加速 / 逆流减速
+  if (w.currents) {
+    for (const cu of w.currents) {
+      if (Math.abs(p.x - cu.x) > cu.r) continue;
+      if (lat2(p.y, p.z, cu.y, cu.z) > cu.r * 1.3) continue;
+      p.vx += cu.dir * cu.strength * dt;
     }
   }
 
@@ -1093,6 +1147,25 @@ function updateHazards(game, dt) {
     } else if (h.type === 'trash') {
       h.y = h.baseY + Math.sin(h.phase * 1.6) * 8;
       h.z = h.baseZ + Math.sin(h.phase * 1.3 + 0.4) * 10;
+    } else if (h.type === 'rat') {
+      h.x += (h.vx ?? -160) * dt;
+      h.y += (h.vy ?? 0) * dt + Math.sin(h.phase * 3 + h.x * 0.01) * 20 * dt;
+      h.phase += dt;
+      if (h.x < p.x - 1400 || h.x < -400) h.alive = false;
+    } else if (h.type === 'pipejet') {
+      h.cool -= dt;
+      if (h.jetT > 0) {
+        h.jetT -= dt;
+        h.life = h.jetT;
+        if (h.jetT <= 0) h.cool = 2.2 + Math.random() * 1.4;
+      } else if (h.cool <= 0) {
+        h.jetT = 0.7 + Math.random() * 0.5;
+        h.life = h.jetT;
+      }
+    } else if (h.type === 'manhole') {
+      h.y += (h.vy ?? 180) * dt;
+      h.x += (h.vx ?? -60) * dt;
+      if (h.y > b.bottom + 200 || h.x < p.x - 1400) h.alive = false;
     } else if (h.type === 'gate') {
       h.y = h.baseY + Math.sin(h.phase * h.speed) * h.amp;
     } else if (h.type === 'mine') {

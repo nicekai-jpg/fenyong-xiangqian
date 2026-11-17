@@ -1697,3 +1697,11 @@
 .ss-back { align-self: flex-start; padding: calc(var(--u) * 6) calc(var(--u) * 14); background: transparent; border: 1px solid rgba(244,239,227,.22); color: rgba(244,239,227,.5); font-size: calc(var(--u) * 10); letter-spacing: .18em; cursor: pointer; }
 .sprint-level { position: absolute; top: calc(var(--u) * 118); left: 50%; transform: translateX(-50%); font-size: calc(var(--u) * 10); letter-spacing: .2em; color: rgba(244,239,227,.45); }
 .sprint-res-best { margin-top: calc(var(--u) * 8); font-size: calc(var(--u) * 11); letter-spacing: .14em; color: rgba(183,255,106,.8); }
+.sprint-pause {
+  position: absolute; right: calc(var(--u) * 28); top: calc(var(--u) * 92);
+  width: calc(var(--u) * 46); height: calc(var(--u) * 46);
+  background: rgba(4,8,6,.7); border: 1px solid rgba(255,215,106,.35);
+  color: #ffd76a; font-family: var(--font-mono, monospace); font-size: calc(var(--u) * 16);
+  cursor: pointer; pointer-events: auto;
+}
+.ss-note { font-size: calc(var(--u) * 10); letter-spacing: .18em; color: rgba(244,239,227,.4); }

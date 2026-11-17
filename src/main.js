@@ -96,6 +96,7 @@ const handlers = {
   onSprintNext() { startSprint((game.sprintIndex + 1) % SPRINT_LEVELS.length); },
   onSprintRetry() { startSprint(game.sprintIndex); },
   onSprintSelect() { setScene('sprintSelect'); },
+  onPause() { if (game.scene === 'play') setScene('pause'); },
   onSkipTutorial() { startLevel(0); },
   onSettingsChange(next) {
     game.settings = { ...game.settings, ...next };
@@ -179,7 +180,8 @@ function setScene(name) {
         ui.showSprintResults?.(game.result, game);
         break;
       case 'upgrade':
-        ui.showUpgrade?.(rollUpgradeChoices(game), game);
+        game._upgradeChoices = rollUpgradeChoices(game);
+        ui.showUpgrade?.(game._upgradeChoices, game);
         break;
       case 'results':
         // Boss 战走 bossDown 分支时不会经过 stepSim 的 recordCampaign，这里兜底记一次
@@ -470,6 +472,30 @@ function handleSceneKeys() {
     case 'title':
       if (input.consume('confirm') || input.consume('spray')) { audio.unlock(); startLevel(0); }
       break;
+    case 'upgrade': {
+      for (let i = 0; i < 3; i++) {
+        if (input.consume(`opt${i + 1}`)) {
+          const c = game._upgradeChoices?.[i];
+          if (c) chooseUpgrade(c.id);
+          else chooseUpgrade(null);
+          break;
+        }
+      }
+      if (input.consume('confirm') || input.consume('pause')) chooseUpgrade(null);
+      break;
+    }
+    case 'sprintSelect': {
+      for (let i = 0; i < SPRINT_LEVELS.length; i++) {
+        if (input.consume(`opt${i + 1}`)) { startSprint(i); break; }
+      }
+      if (input.consume('pause')) setScene('title');
+      break;
+    }
+    case 'sprintResults':
+      if (input.consume('confirm')) startSprint(game.sprintIndex);
+      else if (input.consume('next')) startSprint((game.sprintIndex + 1) % SPRINT_LEVELS.length);
+      else if (input.consume('pause')) setScene('sprintSelect');
+      break;
     case 'customize':
       if (input.consume('confirm') || input.consume('spray')) handlers.onStartGame(game.settings);
       else if (input.consume('pause')) setScene('title');
@@ -479,6 +505,7 @@ function handleSceneKeys() {
       break;
     case 'play':
       if (input.consume('pause')) setScene('pause');
+      else if (game.mode === 'sprint' && input.consume('restart')) startSprint(game.sprintIndex);
       else if (game.tutorial?.done && input.consume('confirm')) startLevel(0);
       break;
     case 'pause':

@@ -89,6 +89,28 @@ function texSideBack(id) {
   return TEX[key];
 }
 
+/* 水流方向箭头贴图（横向可平铺） */
+function texFlowArrows() {
+  if (TEX.flowArrows) return TEX.flowArrows;
+  TEX.flowArrows = canvasTex(128, 64, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = '#ffffff';
+    for (let i = 0; i < 2; i++) {
+      const x0 = 8 + i * 56;
+      g.globalAlpha = 0.95;
+      g.beginPath();
+      g.moveTo(x0, h * 0.5);
+      g.lineTo(x0 + 24, h * 0.2);
+      g.lineTo(x0 + 48, h * 0.5);
+      g.lineTo(x0 + 24, h * 0.8);
+      g.closePath();
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }, { clampT: true });
+  return TEX.flowArrows;
+}
+
 function texWall(id) {
   if (TEX['wall' + id]) return TEX['wall' + id];
   const base = id === 'sewer' ? '#2e3d24' : id === 'reef' ? '#123842' : '#2c1d45';
@@ -1785,6 +1807,13 @@ export function createRenderer(canvas) {
   let boostVisuals = [];
   let mineVisuals = [];
   let gateVisuals = [];
+  let pipeVisuals = [];
+  let ratVisuals = [];
+  let manholeVisuals = [];
+  let currentVisuals = [];
+  let pipeTrack = new Map();
+  const _sv = new THREE.Vector3();
+  const _unitZ = new THREE.Vector3(0, 0, 1);
   let sprintTheme = null;
   let mineTrack = new Map();   // hazard -> {x,y,z,r}
   let gateTrack = new Map();
@@ -1798,7 +1827,8 @@ export function createRenderer(canvas) {
   function sprintClear() {
     if (sprintRoot) { scene.remove(sprintRoot); disposeGroup(sprintRoot); sprintRoot = null; }
     boostVisuals = []; mineVisuals = []; gateVisuals = [];
-    mineTrack = new Map(); gateTrack = new Map();
+    pipeVisuals = []; ratVisuals = []; manholeVisuals = []; currentVisuals = [];
+    mineTrack = new Map(); gateTrack = new Map(); pipeTrack = new Map();
   }
 
   function buildSprintVisuals() {
@@ -1932,6 +1962,124 @@ export function createRenderer(canvas) {
       sprintRoot.add(grp);
       gateVisuals.push({ grp, grille, scan, phase: i * 2.1 });
     }
+    /* --- 排污管：管口 + 扇形水柱 --- */
+    const pipeCap = quality === 'low' ? 4 : 6;
+    const pipeNozzleGeo = mergedGeo((k) => {
+      k.add(geoCyli(), M(0, 0, 0, Math.PI / 2, 0, 0, 0.55, 0.95, 0.55), 0xe8f0d0);
+      k.add(geoTorus(1, 0.14, 6, 14), M(0, 0, 0.46, 0, 0, 0, 0.56, 0.56, 0.56), 0xffd76a);
+      k.add(geoCyli(), M(0, 0, -0.32, Math.PI / 2, 0, 0, 0.72, 0.5, 0.72), 0xb8c8a0);
+    });
+    const pipeMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, color: 0xd8e4bc });
+    for (let i = 0; i < pipeCap; i++) {
+      const grp = new THREE.Group();
+      grp.add(new THREE.Mesh(pipeNozzleGeo, pipeMat));
+      const jetMat = new THREE.MeshBasicMaterial({
+        color: 0xffd76a, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      });
+      const jet = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.6, 10, 1, true), jetMat);
+      jet.rotation.x = Math.PI / 2;
+      jet.position.z = 1.45;
+      grp.add(jet);
+      const jet2 = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.0, 8, 1, true), jetMat.clone());
+      jet2.material.opacity = 0.5;
+      jet2.material.color.setHex(0x9a8a3a);
+      jet2.rotation.x = Math.PI / 2;
+      jet2.position.z = 1.2;
+      grp.add(jet2);
+      // 面向镜头的扇形水花（侧视机位也能看到水柱）
+      const fan = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texGlow(), color: 0xffe08a, transparent: true, opacity: 0,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      fan.scale.set(3.4, 2.6, 1);
+      fan.position.z = 1.5;
+      grp.add(fan);
+      grp.visible = false;
+      sprintRoot.add(grp);
+      pipeVisuals.push({ grp, jet, jet2, fan, phase: i * 1.3 });
+    }
+
+    /* --- 老鼠：灰黑小老鼠 + 小尾巴 --- */
+    const ratCap = quality === 'low' ? 4 : 6;
+    const ratBodyGeo = mergedGeo((k) => {
+      k.add(geoCapsule(0.22, 0.62, 3, 7), M(0, 0, 0, Math.PI / 2, 0, 0), 0x4a4a46);
+      k.add(geoSph(), M(0, 0.02, 0.42, 0, 0, 0, 0.24, 0.22, 0.3), 0x52524c);
+      k.add(geoSph(), M(-0.14, 0.17, 0.34, 0, 0, 0, 0.11, 0.11, 0.05), 0x35352f);
+      k.add(geoSph(), M(0.14, 0.17, 0.34, 0, 0, 0, 0.11, 0.11, 0.05), 0x35352f);
+      k.add(geoSph(), M(0, 0.04, 0.62, 0, 0, 0, 0.06, 0.06, 0.06), 0xe8a0a0);
+      k.add(geoSph(), M(-0.1, 0.13, 0.5, 0, 0, 0, 0.05, 0.05, 0.04), 0xf4f4e0);
+      k.add(geoSph(), M(0.1, 0.13, 0.5, 0, 0, 0, 0.05, 0.05, 0.04), 0xf4f4e0);
+    });
+    const ratMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+    const ratTailGeo = new THREE.CylinderGeometry(0.035, 0.065, 1.05, 5);
+    const ratTailMat = new THREE.MeshLambertMaterial({ color: 0xa08a80, flatShading: true });
+    for (let i = 0; i < ratCap; i++) {
+      const grp = new THREE.Group();
+      grp.add(new THREE.Mesh(ratBodyGeo, ratMat));
+      const tail = new THREE.Mesh(ratTailGeo, ratTailMat);
+      tail.rotation.x = -Math.PI / 2;
+      tail.position.set(0, 0.05, -0.85);
+      grp.add(tail);
+      grp.visible = false;
+      sprintRoot.add(grp);
+      ratVisuals.push({ grp, tail, phase: i * 1.9 });
+    }
+
+    /* --- 井盖：铁圆盘 + 格栅纹 --- */
+    const mhCap = quality === 'low' ? 3 : 4;
+    const mhGeo = mergedGeo((k) => {
+      k.add(geoCyli(), M(0, 0, 0, Math.PI / 2, 0, 0, 1, 0.12, 1), 0x6a6a60);
+      k.add(geoTorus(1, 0.07, 6, 26), M(0, 0, 0.06, 0, 0, 0, 0.99, 0.99, 1), 0x8a8a7a);
+      for (let ix = -2; ix <= 2; ix++) {
+        const x = ix * 0.36;
+        const hh = Math.sqrt(Math.max(0.02, 1 - x * x));
+        k.add(geoBox(), M(x, 0, 0.08, 0, 0, 0, 0.09, hh * 2, 0.06), 0x4a4a42);
+      }
+      for (let iy = -2; iy <= 2; iy++) {
+        const y = iy * 0.36;
+        const hw = Math.sqrt(Math.max(0.02, 1 - y * y));
+        k.add(geoBox(), M(0, y, 0.1, 0, 0, 0, hw * 2, 0.09, 0.06), 0x54544a);
+      }
+    });
+    const mhMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, color: 0x9a9a8a });
+    for (let i = 0; i < mhCap; i++) {
+      const grp = new THREE.Group();
+      const disc = new THREE.Mesh(mhGeo, mhMat);
+      grp.add(disc);
+      grp.visible = false;
+      sprintRoot.add(grp);
+      manholeVisuals.push({ grp, disc, phase: i * 2.3 });
+    }
+
+    /* --- 水流带：顺流绿 / 逆流红，贴墙滚动的箭头 --- */
+    const curCap = quality === 'low' ? 5 : 9;
+    const arrowTex0 = texFlowArrows();
+    for (let i = 0; i < curCap; i++) {
+      const grp = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: 0x6bff8a, transparent: true, opacity: 0.45, blending: THREE.AdditiveBlending,
+        depthWrite: false, side: THREE.DoubleSide,
+      });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 5, 26), ringMat);
+      grp.add(ring);
+      let plane = null, planeMat = null;
+      if (quality !== 'low') {
+        const tex = arrowTex0.clone();
+        tex.needsUpdate = true;
+        tex.repeat.set(2.6, 1);
+        planeMat = new THREE.MeshBasicMaterial({
+          map: tex, color: 0x6bff8a, transparent: true, opacity: 0.5,
+          blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+        });
+        plane = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 0.95), planeMat);
+        plane.position.z = -0.9;
+        grp.add(plane);
+      }
+      grp.visible = false;
+      sprintRoot.add(grp);
+      currentVisuals.push({ grp, ring, ringMat, plane, planeMat, phase: i * 1.1 });
+    }
+
     sprintTheme = themeId;
   }
 
@@ -1958,7 +2106,8 @@ export function createRenderer(canvas) {
     const st = sprintStyle();
     const p = w.player || {};
     const px = p.x ?? 0, py = p.y ?? MIDY, pz = p.z ?? 0;
-    const x0 = px - 220, x1 = px + 4400;
+    // 只渲染玩家附近（侧视可视范围有限，优先用有限池子展示最近的对象）
+    const x0 = px - 220, x1 = px + 1500;
 
     // ---- 加速带 ----
     const boosts = w.boosts ?? [];
@@ -1971,7 +2120,7 @@ export function createRenderer(canvas) {
       const r = b.r ?? 110;
       v.grp.visible = true;
       v.grp.position.set(b.z ?? 0, -(b.y ?? MIDY), b.x ?? 0);
-      v.grp.scale.setScalar(r);
+      v.grp.scale.setScalar(r * 0.82);
       v.grp.rotation.z = Math.sin(time * 1.5 + v.phase) * 0.05;
       v.ring1.material.opacity = 0.6 + Math.sin(time * 3.2 + v.phase) * 0.2;
       v.ring2.material.opacity = 0.35 + Math.sin(time * 2.6 + v.phase + 1) * 0.15;
@@ -2004,7 +2153,7 @@ export function createRenderer(canvas) {
       const h = w.hazards[i];
       if (h.type === 'mine') {
         seenMines.add(h);
-        if (h.hit || h.dead || h.exploded) continue;
+        if (h.hit || h.dead || h.exploded || h.alive === false) continue;
         mineTrack.set(h, { x: h.x ?? 0, y: h.y ?? MIDY, z: h.z ?? 0, r: h.r ?? 34 });
         if ((h.x ?? 0) < x0 || (h.x ?? 0) > x1) continue;
         if (mi >= mineVisuals.length) continue;
@@ -2039,7 +2188,7 @@ export function createRenderer(canvas) {
         const r = h.r ?? TR;
         v.grp.visible = true;
         v.grp.position.set(h.z ?? 0, -(h.y ?? MIDY), h.x ?? 0);
-        v.grp.scale.setScalar(r * 0.99);
+        v.grp.scale.setScalar(Math.max(r * 1.8, 120));
         v.grp.rotation.z = Math.sin(time * 0.6 + v.phase) * 0.02;
         v.scan.position.y = Math.sin(time * 1.6 + v.phase) * 0.9;
         v.scan.material.opacity = 0.25 + Math.sin(time * 4 + v.phase) * 0.15;
@@ -2048,9 +2197,126 @@ export function createRenderer(canvas) {
     for (; mi < mineVisuals.length; mi++) mineVisuals[mi].grp.visible = false;
     for (; gi < gateVisuals.length; gi++) gateVisuals[gi].grp.visible = false;
 
+    // ---- 排污管喷柱（管口常驻；jetT>0 时横向喷水柱） ----
+    let pj = 0;
+    const seenPipes = new Set();
+    for (let i = 0; i < w.hazards.length; i++) {
+      const h = w.hazards[i];
+      if (h.type !== 'pipejet') continue;
+      seenPipes.add(h);
+      const jetT = h.jetT ?? 0;
+      const dz = h.dirZ ?? (Math.random() < 0.5 ? 1 : -1);
+      // 管口从墙边朝前喷（侧视能看到完整水柱），dirZ 只做轻微横向偏移
+      const dir = _sv.set(dz * 0.22, 0.3, 1);
+      dir.normalize();
+      const mx = (h.z ?? 0) + dir.x * 46, my = -(h.y ?? MIDY) + dir.y * 46, mz = (h.x ?? 0) + dir.z * 46;
+      const rec = pipeTrack.get(h);
+      if ((h.x ?? 0) > x0 && (h.x ?? 0) < x1 && pj < pipeVisuals.length) {
+        const v = pipeVisuals[pj++];
+        v.grp.visible = true;
+        v.grp.position.set(h.z ?? 0, -(h.y ?? MIDY), h.x ?? 0);
+        v.grp.quaternion.setFromUnitVectors(_unitZ, dir);
+        v.grp.scale.setScalar(h.r ? h.r * 0.9 : 30);
+        v.jet.visible = jetT > 0;
+        v.jet2.visible = jetT > 0;
+        v.fan.visible = jetT > 0;
+        if (jetT > 0) {
+          v.fan.material.opacity = 0.42 + Math.sin(time * 13 + v.phase) * 0.14;
+          v.fan.scale.set(4.4 + Math.sin(time * 9 + v.phase) * 0.7, 3.4 + Math.sin(time * 11 + v.phase) * 0.5, 1);
+          v.jet.scale.set(1 + Math.sin(time * 9 + v.phase) * 0.14, 1 + Math.sin(time * 11 + v.phase) * 0.2, 1);
+          v.jet.material.opacity = 0.26 + Math.sin(time * 14 + v.phase) * 0.08;
+          v.jet2.material.opacity = 0.4 + Math.sin(time * 17 + v.phase + 1) * 0.12;
+        }
+      }
+      if (jetT > 0 && Math.random() < (lowQ ? 0.5 : 0.85)) {
+        vfx.emit('bubbles', { x: mx, y: my, z: mz, n: lowQ ? 1 : 2, color: 0xa89a4a, spread: 40 });
+      }
+      if (rec && rec.jetT > 0.02 && jetT <= 0.02) {
+        vfx.emit('burst', { x: mx, y: my, z: mz, n: lowQ ? 6 : 14, power: 460, color: 0x9a8a3a });
+        vfx.emit('bubbles', { x: mx, y: my, z: mz, n: lowQ ? 4 : 10, color: 0xb8c88a, spread: 150 });
+      }
+      pipeTrack.set(h, { mx, my, mz, jetT, dz });
+    }
+    for (const [h, rec] of pipeTrack) {
+      if (!seenPipes.has(h)) {
+        vfx.emit('burst', { x: rec.mx, y: rec.my, z: rec.mz, n: lowQ ? 6 : 14, power: 460, color: 0x9a8a3a });
+        pipeTrack.delete(h);
+      }
+    }
+    for (; pj < pipeVisuals.length; pj++) pipeVisuals[pj].grp.visible = false;
+
+    // ---- 老鼠 ----
+    let ri = 0;
+    for (let i = 0; i < w.hazards.length; i++) {
+      const h = w.hazards[i];
+      if (h.type !== 'rat' || h.alive === false || h.hit) continue;
+      if ((h.x ?? 0) < x0 || (h.x ?? 0) > x1) continue;
+      if (ri >= ratVisuals.length) continue;
+      const v = ratVisuals[ri++];
+      const r = h.r ?? 16;
+      v.grp.visible = true;
+      v.grp.position.set(h.z ?? 0, -(h.y ?? MIDY), h.x ?? 0);
+      const dir = _sv.set(0, -(h.vy ?? 0), h.vx ?? 520);
+      if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1);
+      dir.normalize();
+      v.grp.quaternion.setFromUnitVectors(_unitZ, dir);
+      v.grp.rotateY(0.55 + Math.sin(time * 6 + v.phase) * 0.45);
+      v.grp.scale.setScalar(r * 2.0);
+      v.tail.rotation.z = Math.sin(time * 12 + v.phase) * 0.55;
+      v.tail.rotation.x = -Math.PI / 2 + Math.sin(time * 9 + v.phase) * 0.28;
+    }
+    for (; ri < ratVisuals.length; ri++) ratVisuals[ri].grp.visible = false;
+
+    // ---- 井盖 ----
+    let mhi = 0;
+    for (let i = 0; i < w.hazards.length; i++) {
+      const h = w.hazards[i];
+      if (h.type !== 'manhole' || h.alive === false || h.hit) continue;
+      if ((h.x ?? 0) < x0 || (h.x ?? 0) > x1) continue;
+      if (mhi >= manholeVisuals.length) continue;
+      const v = manholeVisuals[mhi++];
+      const r = h.r ?? 110;
+      v.grp.visible = true;
+      v.grp.position.set(h.z ?? 0, -(h.y ?? MIDY), h.x ?? 0);
+      const dir = _sv.set(0, -(h.vy ?? 0), h.vx ?? 0);
+      if (dir.lengthSq() < 1e-4) dir.set(0, 1, 0);
+      dir.normalize();
+      v.grp.quaternion.setFromUnitVectors(_unitZ, dir);
+      v.grp.scale.setScalar(r);
+      v.disc.rotation.z = time * 1.7 + v.phase;
+    }
+    for (; mhi < manholeVisuals.length; mhi++) manholeVisuals[mhi].grp.visible = false;
+
+    // ---- 水流带：顺流绿 / 逆流红 ----
+    const currents = w.currents ?? [];
+    let ci = 0;
+    for (let i = 0; i < currents.length; i++) {
+      const c = currents[i];
+      if ((c.x ?? 0) < x0 || (c.x ?? 0) > x1) continue;
+      if (ci >= currentVisuals.length) continue;
+      const v = currentVisuals[ci++];
+      const r = c.r ?? 130;
+      const withFlow = (c.dir ?? 1) >= 0;
+      v.grp.visible = true;
+      v.grp.position.set(c.z ?? 0, -(c.y ?? MIDY), c.x ?? 0);
+      v.grp.scale.setScalar(r);
+      // 面向镜头：环和滚动箭头在任何视角都能看清（侧视=横版箭头）
+      v.grp.quaternion.copy(camera.quaternion);
+      const col = withFlow ? 0x6bff8a : 0xff6a5a;
+      v.ringMat.color.setHex(col);
+      v.ringMat.opacity = 0.3 + Math.sin(time * 3 + v.phase) * 0.12;
+      if (v.planeMat) {
+        v.planeMat.color.setHex(col);
+        v.planeMat.opacity = 0.36 + Math.sin(time * 2.5 + v.phase) * 0.12;
+        v.planeMat.map.offset.x += dt * (withFlow ? 0.9 : -0.9);
+      }
+      v.grp.rotation.z = Math.sin(time * 1.2 + v.phase) * 0.06;
+    }
+    for (; ci < currentVisuals.length; ci++) currentVisuals[ci].grp.visible = false;
+
     // 水雷消失/被撞 → 爆炸（数据被移除或标记 hit/dead）
     for (const [h, rec] of mineTrack) {
-      if (!seenMines.has(h) || h.hit || h.dead || h.exploded) {
+      if (!seenMines.has(h) || h.hit || h.dead || h.exploded || h.alive === false) {
         mineBlast(rec.z, -rec.y, rec.x, rec.r);
         mineTrack.delete(h);
       }
@@ -3645,6 +3911,11 @@ export function createRenderer(canvas) {
     get camMode() { return camMode; },
     get camFp() { return camFp; },
     get camSide() { return camSide; },
+    get sprintDebug() {
+      const vis = (arr) => arr.filter((v) => v.grp.visible).length;
+      const fpos = (arr) => { const v = arr.find((x) => x.grp.visible); return v ? [Math.round(v.grp.position.x), Math.round(v.grp.position.y), Math.round(v.grp.position.z), +v.grp.scale.x.toFixed(0)] : null; };
+      return { pipes: pipeVisuals.length, pipesVis: vis(pipeVisuals), pipePos: fpos(pipeVisuals), rats: ratVisuals.length, ratsVis: vis(ratVisuals), ratPos: fpos(ratVisuals), mh: manholeVisuals.length, mhVis: vis(manholeVisuals), mhPos: fpos(manholeVisuals), cur: currentVisuals.length, curVis: vis(currentVisuals), boosts: boostVisuals.length, gates: gateVisuals.length, gatesVis: vis(gateVisuals), cam: [Math.round(camera.position.x), Math.round(camera.position.y), Math.round(camera.position.z)] };
+    },
     fx,
     get surfaceRoot() { return surfaceRoot; },
   };

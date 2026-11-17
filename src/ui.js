@@ -948,7 +948,7 @@ export function createUI(root, handlers = {}) {
           <div class="upg-sub">选一个永久词条带进下一关（可叠加）；都不要就换 300 分。</div>
         </div>
         <div class="upg-cards"></div>
-        <div class="upg-note mono">点击卡片选择 · 当前关卡 ${((game?.levelIndex ?? 0) + 1)} 已完成</div>
+        <div class="upg-note mono">点卡片或按 1 / 2 / 3 选择 · ENTER 跳过 · 当前第 ${((game?.levelIndex ?? 0) + 1)} 关已完成</div>
       </div>`;
     const box = screen.querySelector('.upg-cards');
     list.forEach((u) => {
@@ -983,6 +983,7 @@ export function createUI(root, handlers = {}) {
           <div class="ss-sub">60 秒内游得越远越好；喷得越快屏幕越脏，上浮换气能擦屏。</div>
         </div>
         <div class="ss-cards"></div>
+        <div class="ss-note mono">按 1 / 2 / 3 直接选图 · ESC 返回标题</div>
         <button class="clickable ss-back" type="button">返回标题 · TITLE</button>
       </div>`;
     const box = screen.querySelector('.ss-cards');
@@ -1019,6 +1020,7 @@ export function createUI(root, handlers = {}) {
           <div class="sp-bar sp-hp"><span>HP</span><i><b></b></i></div>
           <div class="sp-bar sp-filth"><span>脏度</span><i><b></b></i></div>
         </div>
+        <button class="clickable sprint-pause" type="button" title="暂停">II</button>
         <div class="sprint-level mono">勇闯下水道 · ${esc(game?.level?.name || '排污主管道')} · 目标 ${game?.level?.target ?? 3000} 米</div>
         <div class="sprint-hint mono">按住空格喷 / 浮到水面擦屏换气 / P 暂停</div>
         <div class="sprint-warn"></div>
@@ -1037,6 +1039,7 @@ export function createUI(root, handlers = {}) {
       sprintWarn: screen.querySelector('.sprint-warn'),
       cache: { t: -1, d: -1, s: -1, f: -1, o: -1, h: -1, fl: -1 },
     };
+    screen.querySelector('.sprint-pause')?.addEventListener('click', () => call('onPause'));
     updateSprint(game, 0);
   }
 
@@ -1105,13 +1108,20 @@ export function createUI(root, handlers = {}) {
             <div><span>最脏</span><b class="mono">${filth}%</b></div>
           </div>
           <div class="sprint-res-btns"></div>
-          <div class="sprint-res-note mono">下水道没有尽头，只有更远——喷得狠就快，但屏幕会糊</div>
+          <div class="sprint-res-note mono">ENTER 再来一局 · N 下一张 · ESC 选关 · 也可以复制战绩发人</div>
         </div>
       </div>`;
     const box = screen.querySelector('.sprint-res-btns');
     box.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">再来一局</span><span class="btn-sub mono">RETRY</span>', () => call('onSprintRetry')));
     box.appendChild(mkBtn('', '<span class="btn-main">下一张</span><span class="btn-sub mono">NEXT</span>', () => call('onSprintNext')));
-    box.appendChild(mkBtn('', '<span class="btn-main">选关</span><span class="btn-sub mono">LEVELS</span>', () => call('onSprintSelect')));
+    box.appendChild(mkBtn('', '<span class="btn-main">选关</span><span class="btn-sub mono">LEVELS · ESC</span>', () => call('onSprintSelect')));
+    const shareBtn = mkBtn('', '<span class="btn-main">复制战绩</span><span class="btn-sub mono">SHARE</span>', () => {
+      const text = `我在《粪涌向前》勇闯下水道·${game?.level?.name || '排污主管道'}游了 ${dist} 米，最高速度 ${maxSpeed}，喷射 ${liters} 升，评级 ${rating.key}！`;
+      try {
+        navigator.clipboard?.writeText(text).then(() => toast('战绩已复制，去粘贴发人', 1600)).catch(() => toast(text, 2600));
+      } catch { toast(text, 2600); }
+    });
+    box.appendChild(shareBtn);
     const lvId = r.stats?.sprint?.levelId;
     const best = lvId && game?.sprintBest ? (game.sprintBest[lvId] ?? 0) : 0;
     const bestEl = document.createElement('div');
