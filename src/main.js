@@ -11,7 +11,7 @@ import { createSplat } from './splat.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createWorld, updateSim, rollUpgradeChoices, pickUpgrade, UPGRADES } from './sim.js';
-import { LEVELS, getLevel, TUTORIAL } from './levels.js';
+import { LEVELS, getLevel, TUTORIAL, SPRINT } from './levels.js';
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -20,7 +20,7 @@ const params = new URLSearchParams(location.search);
 
 const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
-const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'gameover', 'victory'];
+const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'sprintResults', 'gameover', 'victory'];
 
 /* ------------------------------ 选手配置 ------------------------------ */
 const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
@@ -46,6 +46,7 @@ const STROKE_INFO = {
 
 const game = {
   scene: 'boot',
+  mode: 'campaign',
   sceneT: 0,
   levelIndex: 0,
   tutorial: null,
@@ -81,6 +82,7 @@ const handlers = {
   onStartLevel(i) { audio.unlock(); startLevel(i); },
   onCustomize() { setScene('customize'); },
   onTutorial() { startTutorial(); },
+  onSprint() { startSprint(); },
   onSkipTutorial() { startLevel(0); },
   onSettingsChange(next) {
     game.settings = { ...game.settings, ...next };
@@ -137,7 +139,8 @@ function setScene(name) {
         break;
       case 'play':
         renderer.reset?.(game);
-        ui.showPlay?.(game);
+        if (game.mode === 'sprint') ui.showSprintPlay?.(game);
+        else ui.showPlay?.(game);
         audio.startMusic?.(game.level.bgm ?? 'race1');
         if (game.tutorial && !game.tutorial.done) {
           ui.setTutorialStep?.(game.tutorial.step, TUTORIAL_STEPS[game.tutorial.step], TUTORIAL_STEPS.length);
@@ -155,6 +158,9 @@ function setScene(name) {
         ui.showBossDown?.(game);
         audio.stopMusic?.();
         audio.playEvent?.({ type: 'bossDown' });
+        break;
+      case 'sprintResults':
+        ui.showSprintResults?.(game.result, game);
         break;
       case 'upgrade':
         ui.showUpgrade?.(rollUpgradeChoices(game), game);
@@ -210,11 +216,23 @@ function setupLevel(level) {
 /** 开一关：重建世界，进入开场卡 */
 function startLevel(index) {
   const level = getLevel(index);
+  game.mode = 'campaign';
+  if (game._sprintPrevCam) { game.settings = { ...game.settings, camera: game._sprintPrevCam }; game._sprintPrevCam = null; }
   game.tutorial = null;
   if (index === 0) { game.upgrades = {}; game.pendingNext = null; }
   setupLevel(level);
   setScene('intro');
   return level;
+}
+
+/** v4.0 60 秒冲刺：固定侧视，比距离 */
+function startSprint() {
+  game.mode = 'sprint';
+  if (!game._sprintPrevCam) game._sprintPrevCam = game.settings.camera || 'near';
+  game.settings = { ...game.settings, camera: 'side' };
+  setupLevel(SPRINT);
+  setScene('play');
+  return SPRINT;
 }
 
 /** 新手教程：直接开一关短教学，不走进场卡 */
@@ -391,9 +409,14 @@ function stepSim(dt) {
       game.flags.bossDown = false;
       setScene('bossDown');
     } else if (game.dead && !game.result) {
-      setScene('gameover');
+      if (game.mode === 'sprint') {
+        game.result = game.result || { score: Math.round(game.player.x / 10), rating: { key: 'F', label: '翻车', color: '#ff5a4d' }, stats: { sprint: { distance: Math.round(game.player.x), maxSpeed: Math.round(game.stats.maxVx ?? 0), filthMax: 0 }, sprayedLiters: Math.round(game.stats.sprayLiters ?? 0) }, time: game.time, place: 1, totalRacers: 1, ranking: [] };
+        setScene('sprintResults');
+      } else setScene('gameover');
     } else if (game.result) {
-      if (game.tutorial) {
+      if (game.mode === 'sprint') {
+        setScene('sprintResults');
+      } else if (game.tutorial) {
         completeTutorial();
       } else {
         recordCampaign(game.result);
@@ -547,6 +570,7 @@ function applyScreenParam() {
     if (screen === 'title') { setScene('title'); return true; }
     if (screen === 'customize') { setScene('customize'); return true; }
     if (screen === 'tutorial') { startTutorial(); return true; }
+    if (screen === 'sprint') { startSprint(); return true; }
     if (screen === 'upgrade') {
       game.upgrades = game.upgrades || {};
       game.pendingNext = 1;
@@ -656,14 +680,14 @@ function writeStatus(dt) {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
       settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
       oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera,
-      upgrades: game.upgrades, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+      upgrades: game.upgrades, mode: game.mode, filth: game.player ? +(game.player.filth ?? 0).toFixed(2) : null, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
+  setScene, startLevel, startSprint, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

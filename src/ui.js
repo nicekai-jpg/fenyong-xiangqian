@@ -229,6 +229,8 @@ export function createUI(root, handlers = {}) {
       screen.classList.toggle('help-open', helpOpen);
     });
     const mute = mkBtn('', muteMarkup(), () => call('onToggleMute'));
+    const sprintBtn = mkBtn('btn-primary btn-lg', '<span class="btn-main">60 秒冲刺</span><span class="btn-sub mono">SPRINT · 60S</span>', () => call('onSprint'));
+    menu.appendChild(sprintBtn);
     menu.appendChild(start);
     menu.appendChild(tut);
     menu.appendChild(help);
@@ -967,6 +969,97 @@ export function createUI(root, handlers = {}) {
   }
 
   /* ==========================================================================
+   * SPRINT —— v4.0 60 秒冲刺（极简 HUD + 盲区）
+   * ======================================================================== */
+  function showSprintPlay(game) {
+    clear('sprint');
+    screen.innerHTML = `
+      <div class="sprint-hud">
+        <div class="sprint-top">
+          <div class="sp-block sp-time"><span class="mono">剩余 TIME</span><b class="sp-time-num">60.0</b></div>
+          <div class="sp-block sp-dist"><span class="mono">距离 DIST</span><b class="sp-dist-num">0</b><em>m</em></div>
+          <div class="sp-block sp-speed"><span class="mono">速度 SPEED</span><b class="sp-speed-num">0</b><em>km/h</em></div>
+        </div>
+        <div class="sprint-bars">
+          <div class="sp-bar sp-fuel"><span>粪能</span><i><b></b></i></div>
+          <div class="sp-bar sp-o2"><span>氧气</span><i><b></b></i></div>
+          <div class="sp-bar sp-hp"><span>HP</span><i><b></b></i></div>
+          <div class="sp-bar sp-filth"><span>脏度</span><i><b></b></i></div>
+        </div>
+        <div class="sprint-hint mono">按住空格喷 / 浮到水面擦屏换气 / P 暂停</div>
+        <div class="sprint-blind"></div>
+      </div>`;
+    hud = {
+      game,
+      sprintTime: screen.querySelector('.sp-time-num'),
+      sprintDist: screen.querySelector('.sp-dist-num'),
+      sprintSpeed: screen.querySelector('.sp-speed-num'),
+      sprintFuel: screen.querySelector('.sp-fuel b'),
+      sprintO2: screen.querySelector('.sp-o2 b'),
+      sprintHp: screen.querySelector('.sp-hp b'),
+      sprintFilth: screen.querySelector('.sp-filth b'),
+      sprintBlind: screen.querySelector('.sprint-blind'),
+      cache: { t: -1, d: -1, s: -1, f: -1, o: -1, h: -1, fl: -1 },
+    };
+    updateSprint(game, 0);
+  }
+
+  function updateSprint(game, dt) {
+    const h = hud;
+    if (!h || !h.sprintTime) return;
+    const p = game.player;
+    if (!p) return;
+    const t = Math.max(0, (game.world?.sprintTime ?? 60) - game.time);
+    if (Math.abs(t - h.cache.t) > 0.05) { h.sprintTime.textContent = t.toFixed(1); h.cache.t = t; }
+    const dist = Math.round(p.x);
+    if (dist !== h.cache.d) { h.sprintDist.textContent = dist; h.cache.d = dist; }
+    const spd = Math.round((p.vx ?? 0) * 0.36);
+    if (spd !== h.cache.s) { h.sprintSpeed.textContent = spd; h.cache.s = spd; }
+    h.sprintFuel.style.width = clamp((p.fuel ?? 0) / 100 * 100, 0, 100) + '%';
+    const o2max = 100;
+    h.sprintO2.style.width = clamp((p.oxygen ?? 0) / o2max * 100, 0, 100) + '%';
+    h.sprintHp.style.width = clamp((p.hp ?? 0), 0, 100) + '%';
+    const filth = clamp(p.filth ?? 0, 0, 1);
+    h.sprintFilth.style.width = (filth * 100).toFixed(0) + '%';
+    if (h.sprintBlind) {
+      h.sprintBlind.style.opacity = (filth * 0.92).toFixed(3);
+      h.sprintBlind.style.setProperty('--blur', (filth * 3.2).toFixed(2) + 'px');
+    }
+  }
+
+  function showSprintResults(result, game) {
+    clear('sprintResults');
+    const r = result ?? {};
+    const sp = r.stats?.sprint ?? {};
+    const dist = sp.distance ?? Math.round(game?.player?.x ?? 0);
+    const maxSpeed = sp.maxSpeed ?? 0;
+    const liters = r.stats?.sprayedLiters ?? Math.round(game?.stats?.sprayLiters ?? 0);
+    const filth = Math.round((sp.filthMax ?? game?.stats?.filthMax ?? 0) * 100);
+    const rating = r.rating ?? { key: 'A', label: '完赛', color: '#ffd76a' };
+    screen.innerHTML = `
+      <div class="sprint-res-screen">
+        <div class="sprint-res-card">
+          <div class="sprint-res-kicker mono">60S SPRINT · 冲刺结束</div>
+          <div class="sprint-res-title">${esc(r.cause === 'sprint' ? '时间到' : '翻车了')}</div>
+          <div class="sprint-res-main">
+            <div class="sprint-res-big"><b class="mono">${dist}</b><span>米</span></div>
+            <div class="sprint-res-rating"><b class="mono">${esc(rating.key ?? 'A')}</b><span>${esc(rating.label ?? '完赛')}</span></div>
+          </div>
+          <div class="sprint-res-stats">
+            <div><span>最高速度</span><b class="mono">${maxSpeed}</b></div>
+            <div><span>喷射</span><b class="mono">${liters} 升</b></div>
+            <div><span>最脏</span><b class="mono">${filth}%</b></div>
+          </div>
+          <div class="sprint-res-btns"></div>
+          <div class="sprint-res-note mono">目标是游得更远：喷得狠就快，但屏幕会糊</div>
+        </div>
+      </div>`;
+    const box = screen.querySelector('.sprint-res-btns');
+    box.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">再来一局</span><span class="btn-sub mono">RETRY</span>', () => call('onSprint')));
+    box.appendChild(mkBtn('', '<span class="btn-main">返回标题</span><span class="btn-sub mono">TITLE</span>', () => call('onTitle')));
+  }
+
+  /* ==========================================================================
    * TUTORIAL —— 新手教程卡片
    * ======================================================================== */
   function attachTutorialCard(game) {
@@ -1148,6 +1241,7 @@ export function createUI(root, handlers = {}) {
 
   /* ------------------------------ 每帧更新 ------------------------------ */
   function update(game, dt) {
+    if (game?.mode === 'sprint' && game.scene === 'play') { updateSprint(game, dt); return; }
     switch (mode) {
       case 'boot': updateBoot(game); break;
       case 'play': updatePlay(game); break;
@@ -1250,7 +1344,7 @@ export function createUI(root, handlers = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
-    setTutorialStep, showTutorialDone, showUpgrade,
+    setTutorialStep, showTutorialDone, showUpgrade, showSprintPlay, showSprintResults,
     update, handleEvent, toast, setMuted, setHUDVisible,
     setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };

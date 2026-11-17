@@ -1749,6 +1749,71 @@ html, body {
 .upg-note { font-size: calc(var(--u) * 10); letter-spacing: .2em; color: rgba(244, 239, 227, .35); }
 .upgrade-line { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 9); letter-spacing: .08em; color: rgba(183, 255, 106, .75); min-height: calc(var(--u) * 12); }
 
+/* ======================================================= SPRINT v4.0 */
+.sprint-hud { position: absolute; inset: 0; pointer-events: none; }
+.sprint-top {
+  position: absolute; top: calc(var(--u) * 22); left: 50%; transform: translateX(-50%);
+  display: flex; gap: calc(var(--u) * 18);
+}
+.sp-block {
+  min-width: calc(var(--u) * 170);
+  padding: calc(var(--u) * 8) calc(var(--u) * 14);
+  background: rgba(4, 8, 6, .72);
+  border: 1px solid rgba(255, 215, 106, .25);
+  text-align: center;
+}
+.sp-block span { display: block; font-size: calc(var(--u) * 9); letter-spacing: .22em; color: rgba(244, 239, 227, .45); }
+.sp-block b { font-family: var(--font-mono, monospace); font-size: calc(var(--u) * 34); color: #ffd76a; line-height: 1.1; }
+.sp-block em { font-style: normal; font-size: calc(var(--u) * 10); color: rgba(244, 239, 227, .4); margin-left: calc(var(--u) * 4); }
+.sp-time-num { color: #fff3cf; }
+.sprint-bars {
+  position: absolute; left: calc(var(--u) * 40); bottom: calc(var(--u) * 44);
+  display: flex; flex-direction: column; gap: calc(var(--u) * 8);
+  width: calc(var(--u) * 300);
+}
+.sp-bar { display: grid; grid-template-columns: calc(var(--u) * 52) 1fr; align-items: center; gap: calc(var(--u) * 10); }
+.sp-bar span { font-size: calc(var(--u) * 11); letter-spacing: .12em; color: rgba(244, 239, 227, .55); }
+.sp-bar i { display: block; height: calc(var(--u) * 10); background: rgba(255, 255, 255, .1); }
+.sp-bar b { display: block; height: 100%; width: 0; transition: width .1s linear; }
+.sp-fuel b { background: linear-gradient(90deg, #ffd76a, #ff9a3c); }
+.sp-o2 b { background: linear-gradient(90deg, #6ff3ff, #7affd6); }
+.sp-hp b { background: linear-gradient(90deg, #ff5a4d, #ffb066); }
+.sp-filth b { background: linear-gradient(90deg, #4a3a10, #8a6a2a); }
+.sprint-hint {
+  position: absolute; bottom: calc(var(--u) * 16); left: 50%; transform: translateX(-50%);
+  font-size: calc(var(--u) * 10); letter-spacing: .18em; color: rgba(244, 239, 227, .4);
+}
+.sprint-blind {
+  position: absolute; inset: 0; opacity: 0;
+  background:
+    radial-gradient(60% 55% at 50% 50%, rgba(0,0,0,0) 30%, rgba(40,30,8,.35) 70%, rgba(30,22,6,.75) 100%),
+    radial-gradient(30% 25% at 62% 40%, rgba(60,45,12,.5), rgba(0,0,0,0) 70%);
+  backdrop-filter: blur(var(--blur, 0px));
+  transition: opacity .12s linear;
+}
+.sprint-res-screen { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(2,4,6,.82); }
+.sprint-res-card {
+  width: calc(var(--u) * 760);
+  padding: calc(var(--u) * 36) calc(var(--u) * 44);
+  text-align: center;
+  background: linear-gradient(155deg, rgba(8,16,14,.97), rgba(10,24,18,.94));
+  border: 1px solid rgba(255,215,106,.4);
+  clip-path: polygon(calc(var(--u) * 22) 0, 100% 0, 100% calc(100% - 22px), calc(100% - 22px) 100%, 0 100%, 0 calc(var(--u) * 22));
+}
+.sprint-res-kicker { font-size: calc(var(--u) * 10); letter-spacing: .38em; color: rgba(255,215,106,.7); }
+.sprint-res-title { margin-top: calc(var(--u) * 6); font-family: var(--font-display, serif); font-size: calc(var(--u) * 54); letter-spacing: .12em; color: #fff8e8; }
+.sprint-res-main { display: flex; justify-content: center; align-items: baseline; gap: calc(var(--u) * 40); margin: calc(var(--u) * 10) 0; }
+.sprint-res-big b { font-size: calc(var(--u) * 84); color: #ffd76a; }
+.sprint-res-big span { font-size: calc(var(--u) * 18); color: rgba(244,239,227,.5); margin-left: calc(var(--u) * 6); }
+.sprint-res-rating b { display: block; font-size: calc(var(--u) * 48); color: #b7ff6a; }
+.sprint-res-rating span { font-size: calc(var(--u) * 13); color: rgba(244,239,227,.5); }
+.sprint-res-stats { display: flex; justify-content: center; gap: calc(var(--u) * 40); margin-top: calc(var(--u) * 10); }
+.sprint-res-stats div { display: flex; flex-direction: column; gap: calc(var(--u) * 4); }
+.sprint-res-stats span { font-size: calc(var(--u) * 10); letter-spacing: .2em; color: rgba(244,239,227,.4); }
+.sprint-res-stats b { font-size: calc(var(--u) * 20); color: #ffd76a; }
+.sprint-res-btns { display: flex; justify-content: center; gap: calc(var(--u) * 12); margin-top: calc(var(--u) * 26); }
+.sprint-res-note { margin-top: calc(var(--u) * 14); font-size: calc(var(--u) * 10); letter-spacing: .14em; color: rgba(244,239,227,.3); }
+
 </style>
 </head>
 <body>
@@ -2284,12 +2349,49 @@ const TUTORIAL = {
   tip: '按 C 切视角，按 P 暂停；贴水面会自动换气。',
 };
 
+/** v4.0 横版冲刺关：60 秒，不比名次，比距离 */
+const SPRINT = {
+  id: 'sprint',
+  index: -1,
+  sprint: true,
+  name: '60 秒冲刺',
+  enName: '60S SPRINT',
+  theme: 'sewer',
+  accent: '#ffd76a',
+  fogColor: 'rgba(58,74,38,.45)',
+  objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
+  tagline: '快，还是要看得见？',
+  length: 90000,
+  parTime: 60,
+  sprintTime: 60,
+  water: { top: 132, bottom: 838 },
+  surfaceY: 250,
+  bgm: 'race1',
+  seed: 90210,
+  foodRate: 1 / 85,
+  foodTable: [
+    { type: 'hotpot', weight: 10 }, { type: 'luosifen', weight: 10 },
+    { type: 'choudoufu', weight: 12 }, { type: 'leekbox', weight: 10 },
+    { type: 'pidan', weight: 8 }, { type: 'boba', weight: 8 },
+    { type: 'xigua', weight: 8 }, { type: 'yogurt', weight: 3 },
+  ],
+  hazardTable: [
+    { type: 'rock', weight: 42 }, { type: 'filter', weight: 20 },
+    { type: 'eel', weight: 18 }, { type: 'trash', weight: 20 },
+  ],
+  rivalNames: [],
+  boss: null,
+  intro: ['60 秒，能游多远游多远。', '喷得越狠越快，但屏幕会被屎糊住——看不清就撞。'],
+  tip: '上浮到水面换气会顺带把屏幕擦干净。',
+};
+
 const getLevel = (i) => LEVELS[Math.max(0, Math.min(LEVELS.length - 1, i | 0))];
 const levelCount = () => LEVELS.length;
   __exp.FOODS = FOODS;
   __exp.FOOD_LIST = FOOD_LIST;
   __exp.LEVELS = LEVELS;
   __exp.TUTORIAL = TUTORIAL;
+  __exp.SPRINT = SPRINT;
   __exp.getLevel = getLevel;
   __exp.levelCount = levelCount;
 };
@@ -9312,6 +9414,8 @@ function createWorld(level) {
     length: level.length,
     finishX: level.length - 260,
     surfaceY: level.surfaceY ?? TUNNEL.SURFACE,
+    sprint: !!level.sprint,
+    sprintTime: level.sprintTime ?? 60,
     tutorial: !!level.tutorial,
     bounds,
     rng,
@@ -9356,6 +9460,7 @@ function createWorld(level) {
     poopTint2: null,
     poopThin: 0,
     poopT: 0,
+    filth: 0,
     oxygen: TUNNEL.OXYGEN_MAX,
     oxygenLow: false,
     breathe: false,
@@ -9633,6 +9738,11 @@ function updateSim(game, input, dt) {
 
   w.elapsed += dt;
   game.time += dt;
+  if (w.sprint && game.time >= w.sprintTime) {
+    w.finished = true;
+    finishRun(game, 'sprint');
+    return;
+  }
 
   const ix = clamp(Number.isFinite(input.axisX) ? input.axisX : 0, -1, 1);
   const iy = clamp(Number.isFinite(input.axisY) ? input.axisY : 0, -1, 1);
@@ -9739,6 +9849,16 @@ function updatePlayer(game, input, dt) {
       game.dead = true;
       game.events.push({ type: 'death', x: p.x, y: p.y, z: p.z });
     }
+  }
+
+  // v4.0 冲刺：喷得越久屏幕越脏；松手慢慢褪；上浮换气擦屏
+  if (w.sprint) {
+    const before = p.filth ?? 0;
+    if (p.spraying) p.filth = Math.min(1, before + 0.15 * dt);
+    else p.filth = Math.max(0, before - 0.03 * dt);
+    if (p.breathe) p.filth = Math.max(0, p.filth - 0.9 * dt);
+    game.stats.filthMax = Math.max(game.stats.filthMax ?? 0, p.filth);
+    game.stats.maxVx = Math.max(game.stats.maxVx ?? 0, p.vx);
   }
 
   const bulk = p.bulk;
@@ -10582,7 +10702,9 @@ function finishRun(game, cause) {
   const place = rows.findIndex((r) => r.isPlayer) + 1;
 
   const timeBonus = Math.max(0, Math.round((level.parTime - time) * SCORE.TIME_BONUS_PER_SEC));
-  const total = Math.round(game.score + timeBonus);
+  const total = w.sprint
+    ? Math.round(w.player.x / 10 + (game.stats.sprayLiters ?? 0) * 2 + (game.stats.maxVx ?? 0) * 0.2)
+    : Math.round(game.score + timeBonus);
 
   game.result = {
     cause,
@@ -10610,6 +10732,11 @@ function finishRun(game, cause) {
       maxCombo: game.stats.maxCombo ?? 0,
       hits: game.stats.hits ?? 0,
       foodsByType: game.stats.foodsByType ?? {},
+      sprint: w.sprint ? {
+        distance: Math.round(w.player.x),
+        maxSpeed: Math.round(game.stats.maxVx ?? w.player.vx ?? 0),
+        filthMax: +(game.stats.filthMax ?? w.player.filth ?? 0).toFixed(2),
+      } : null,
       brief: {
         wear: +(w.player.briefWear ?? 0).toFixed(3),
         lost: !!w.player.briefLost,
@@ -10652,6 +10779,7 @@ function sanitize(game) {
   p.bulk = clamp(p.bulk, 0, PHYS.BULK_MAX);
   p.hp = clamp(p.hp, 0, PHYS.HP_MAX);
   p.oxygen = clamp(p.oxygen, 0, TUNNEL.OXYGEN_MAX);
+  p.filth = clamp(p.filth ?? 0, 0, 1);
   p.briefWear = clamp(p.briefWear ?? 0, 0, 1);
   p.x = Math.max(120, p.x);
   p.y = clamp(p.y, b.top + p.r, b.bottom - p.r);
@@ -10952,6 +11080,8 @@ function createUI(root, handlers = {}) {
       screen.classList.toggle('help-open', helpOpen);
     });
     const mute = mkBtn('', muteMarkup(), () => call('onToggleMute'));
+    const sprintBtn = mkBtn('btn-primary btn-lg', '<span class="btn-main">60 秒冲刺</span><span class="btn-sub mono">SPRINT · 60S</span>', () => call('onSprint'));
+    menu.appendChild(sprintBtn);
     menu.appendChild(start);
     menu.appendChild(tut);
     menu.appendChild(help);
@@ -11690,6 +11820,97 @@ function createUI(root, handlers = {}) {
   }
 
   /* ==========================================================================
+   * SPRINT —— v4.0 60 秒冲刺（极简 HUD + 盲区）
+   * ======================================================================== */
+  function showSprintPlay(game) {
+    clear('sprint');
+    screen.innerHTML = `
+      <div class="sprint-hud">
+        <div class="sprint-top">
+          <div class="sp-block sp-time"><span class="mono">剩余 TIME</span><b class="sp-time-num">60.0</b></div>
+          <div class="sp-block sp-dist"><span class="mono">距离 DIST</span><b class="sp-dist-num">0</b><em>m</em></div>
+          <div class="sp-block sp-speed"><span class="mono">速度 SPEED</span><b class="sp-speed-num">0</b><em>km/h</em></div>
+        </div>
+        <div class="sprint-bars">
+          <div class="sp-bar sp-fuel"><span>粪能</span><i><b></b></i></div>
+          <div class="sp-bar sp-o2"><span>氧气</span><i><b></b></i></div>
+          <div class="sp-bar sp-hp"><span>HP</span><i><b></b></i></div>
+          <div class="sp-bar sp-filth"><span>脏度</span><i><b></b></i></div>
+        </div>
+        <div class="sprint-hint mono">按住空格喷 / 浮到水面擦屏换气 / P 暂停</div>
+        <div class="sprint-blind"></div>
+      </div>`;
+    hud = {
+      game,
+      sprintTime: screen.querySelector('.sp-time-num'),
+      sprintDist: screen.querySelector('.sp-dist-num'),
+      sprintSpeed: screen.querySelector('.sp-speed-num'),
+      sprintFuel: screen.querySelector('.sp-fuel b'),
+      sprintO2: screen.querySelector('.sp-o2 b'),
+      sprintHp: screen.querySelector('.sp-hp b'),
+      sprintFilth: screen.querySelector('.sp-filth b'),
+      sprintBlind: screen.querySelector('.sprint-blind'),
+      cache: { t: -1, d: -1, s: -1, f: -1, o: -1, h: -1, fl: -1 },
+    };
+    updateSprint(game, 0);
+  }
+
+  function updateSprint(game, dt) {
+    const h = hud;
+    if (!h || !h.sprintTime) return;
+    const p = game.player;
+    if (!p) return;
+    const t = Math.max(0, (game.world?.sprintTime ?? 60) - game.time);
+    if (Math.abs(t - h.cache.t) > 0.05) { h.sprintTime.textContent = t.toFixed(1); h.cache.t = t; }
+    const dist = Math.round(p.x);
+    if (dist !== h.cache.d) { h.sprintDist.textContent = dist; h.cache.d = dist; }
+    const spd = Math.round((p.vx ?? 0) * 0.36);
+    if (spd !== h.cache.s) { h.sprintSpeed.textContent = spd; h.cache.s = spd; }
+    h.sprintFuel.style.width = clamp((p.fuel ?? 0) / 100 * 100, 0, 100) + '%';
+    const o2max = 100;
+    h.sprintO2.style.width = clamp((p.oxygen ?? 0) / o2max * 100, 0, 100) + '%';
+    h.sprintHp.style.width = clamp((p.hp ?? 0), 0, 100) + '%';
+    const filth = clamp(p.filth ?? 0, 0, 1);
+    h.sprintFilth.style.width = (filth * 100).toFixed(0) + '%';
+    if (h.sprintBlind) {
+      h.sprintBlind.style.opacity = (filth * 0.92).toFixed(3);
+      h.sprintBlind.style.setProperty('--blur', (filth * 3.2).toFixed(2) + 'px');
+    }
+  }
+
+  function showSprintResults(result, game) {
+    clear('sprintResults');
+    const r = result ?? {};
+    const sp = r.stats?.sprint ?? {};
+    const dist = sp.distance ?? Math.round(game?.player?.x ?? 0);
+    const maxSpeed = sp.maxSpeed ?? 0;
+    const liters = r.stats?.sprayedLiters ?? Math.round(game?.stats?.sprayLiters ?? 0);
+    const filth = Math.round((sp.filthMax ?? game?.stats?.filthMax ?? 0) * 100);
+    const rating = r.rating ?? { key: 'A', label: '完赛', color: '#ffd76a' };
+    screen.innerHTML = `
+      <div class="sprint-res-screen">
+        <div class="sprint-res-card">
+          <div class="sprint-res-kicker mono">60S SPRINT · 冲刺结束</div>
+          <div class="sprint-res-title">${esc(r.cause === 'sprint' ? '时间到' : '翻车了')}</div>
+          <div class="sprint-res-main">
+            <div class="sprint-res-big"><b class="mono">${dist}</b><span>米</span></div>
+            <div class="sprint-res-rating"><b class="mono">${esc(rating.key ?? 'A')}</b><span>${esc(rating.label ?? '完赛')}</span></div>
+          </div>
+          <div class="sprint-res-stats">
+            <div><span>最高速度</span><b class="mono">${maxSpeed}</b></div>
+            <div><span>喷射</span><b class="mono">${liters} 升</b></div>
+            <div><span>最脏</span><b class="mono">${filth}%</b></div>
+          </div>
+          <div class="sprint-res-btns"></div>
+          <div class="sprint-res-note mono">目标是游得更远：喷得狠就快，但屏幕会糊</div>
+        </div>
+      </div>`;
+    const box = screen.querySelector('.sprint-res-btns');
+    box.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">再来一局</span><span class="btn-sub mono">RETRY</span>', () => call('onSprint')));
+    box.appendChild(mkBtn('', '<span class="btn-main">返回标题</span><span class="btn-sub mono">TITLE</span>', () => call('onTitle')));
+  }
+
+  /* ==========================================================================
    * TUTORIAL —— 新手教程卡片
    * ======================================================================== */
   function attachTutorialCard(game) {
@@ -11871,6 +12092,7 @@ function createUI(root, handlers = {}) {
 
   /* ------------------------------ 每帧更新 ------------------------------ */
   function update(game, dt) {
+    if (game?.mode === 'sprint' && game.scene === 'play') { updateSprint(game, dt); return; }
     switch (mode) {
       case 'boot': updateBoot(game); break;
       case 'play': updatePlay(game); break;
@@ -11973,7 +12195,7 @@ function createUI(root, handlers = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
-    setTutorialStep, showTutorialDone, showUpgrade,
+    setTutorialStep, showTutorialDone, showUpgrade, showSprintPlay, showSprintResults,
     update, handleEvent, toast, setMuted, setHUDVisible,
     setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };
@@ -11995,7 +12217,7 @@ const { createSplat } = __req("splat");
 const { createAudio } = __req("audio");
 const { createUI } = __req("ui");
 const { createWorld, updateSim, rollUpgradeChoices, pickUpgrade, UPGRADES } = __req("sim");
-const { LEVELS, getLevel, TUTORIAL } = __req("levels");
+const { LEVELS, getLevel, TUTORIAL, SPRINT } = __req("levels");
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -12004,7 +12226,7 @@ const params = new URLSearchParams(location.search);
 
 const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
-const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'gameover', 'victory'];
+const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'sprintResults', 'gameover', 'victory'];
 
 /* ------------------------------ 选手配置 ------------------------------ */
 const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
@@ -12030,6 +12252,7 @@ const STROKE_INFO = {
 
 const game = {
   scene: 'boot',
+  mode: 'campaign',
   sceneT: 0,
   levelIndex: 0,
   tutorial: null,
@@ -12065,6 +12288,7 @@ const handlers = {
   onStartLevel(i) { audio.unlock(); startLevel(i); },
   onCustomize() { setScene('customize'); },
   onTutorial() { startTutorial(); },
+  onSprint() { startSprint(); },
   onSkipTutorial() { startLevel(0); },
   onSettingsChange(next) {
     game.settings = { ...game.settings, ...next };
@@ -12121,7 +12345,8 @@ function setScene(name) {
         break;
       case 'play':
         renderer.reset?.(game);
-        ui.showPlay?.(game);
+        if (game.mode === 'sprint') ui.showSprintPlay?.(game);
+        else ui.showPlay?.(game);
         audio.startMusic?.(game.level.bgm ?? 'race1');
         if (game.tutorial && !game.tutorial.done) {
           ui.setTutorialStep?.(game.tutorial.step, TUTORIAL_STEPS[game.tutorial.step], TUTORIAL_STEPS.length);
@@ -12139,6 +12364,9 @@ function setScene(name) {
         ui.showBossDown?.(game);
         audio.stopMusic?.();
         audio.playEvent?.({ type: 'bossDown' });
+        break;
+      case 'sprintResults':
+        ui.showSprintResults?.(game.result, game);
         break;
       case 'upgrade':
         ui.showUpgrade?.(rollUpgradeChoices(game), game);
@@ -12194,11 +12422,23 @@ function setupLevel(level) {
 /** 开一关：重建世界，进入开场卡 */
 function startLevel(index) {
   const level = getLevel(index);
+  game.mode = 'campaign';
+  if (game._sprintPrevCam) { game.settings = { ...game.settings, camera: game._sprintPrevCam }; game._sprintPrevCam = null; }
   game.tutorial = null;
   if (index === 0) { game.upgrades = {}; game.pendingNext = null; }
   setupLevel(level);
   setScene('intro');
   return level;
+}
+
+/** v4.0 60 秒冲刺：固定侧视，比距离 */
+function startSprint() {
+  game.mode = 'sprint';
+  if (!game._sprintPrevCam) game._sprintPrevCam = game.settings.camera || 'near';
+  game.settings = { ...game.settings, camera: 'side' };
+  setupLevel(SPRINT);
+  setScene('play');
+  return SPRINT;
 }
 
 /** 新手教程：直接开一关短教学，不走进场卡 */
@@ -12375,9 +12615,14 @@ function stepSim(dt) {
       game.flags.bossDown = false;
       setScene('bossDown');
     } else if (game.dead && !game.result) {
-      setScene('gameover');
+      if (game.mode === 'sprint') {
+        game.result = game.result || { score: Math.round(game.player.x / 10), rating: { key: 'F', label: '翻车', color: '#ff5a4d' }, stats: { sprint: { distance: Math.round(game.player.x), maxSpeed: Math.round(game.stats.maxVx ?? 0), filthMax: 0 }, sprayedLiters: Math.round(game.stats.sprayLiters ?? 0) }, time: game.time, place: 1, totalRacers: 1, ranking: [] };
+        setScene('sprintResults');
+      } else setScene('gameover');
     } else if (game.result) {
-      if (game.tutorial) {
+      if (game.mode === 'sprint') {
+        setScene('sprintResults');
+      } else if (game.tutorial) {
         completeTutorial();
       } else {
         recordCampaign(game.result);
@@ -12531,6 +12776,7 @@ function applyScreenParam() {
     if (screen === 'title') { setScene('title'); return true; }
     if (screen === 'customize') { setScene('customize'); return true; }
     if (screen === 'tutorial') { startTutorial(); return true; }
+    if (screen === 'sprint') { startSprint(); return true; }
     if (screen === 'upgrade') {
       game.upgrades = game.upgrades || {};
       game.pendingNext = 1;
@@ -12640,14 +12886,14 @@ function writeStatus(dt) {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
       settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
       oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera,
-      upgrades: game.upgrades, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+      upgrades: game.upgrades, mode: game.mode, filth: game.player ? +(game.player.filth ?? 0).toFixed(2) : null, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
+  setScene, startLevel, startSprint, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

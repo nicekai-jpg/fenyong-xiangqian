@@ -213,5 +213,41 @@ export const TUTORIAL = {
   tip: '按 C 切视角，按 P 暂停；贴水面会自动换气。',
 };
 
+/** v4.0 横版冲刺关：60 秒，不比名次，比距离 */
+export const SPRINT = {
+  id: 'sprint',
+  index: -1,
+  sprint: true,
+  name: '60 秒冲刺',
+  enName: '60S SPRINT',
+  theme: 'sewer',
+  accent: '#ffd76a',
+  fogColor: 'rgba(58,74,38,.45)',
+  objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
+  tagline: '快，还是要看得见？',
+  length: 90000,
+  parTime: 60,
+  sprintTime: 60,
+  water: { top: 132, bottom: 838 },
+  surfaceY: 250,
+  bgm: 'race1',
+  seed: 90210,
+  foodRate: 1 / 85,
+  foodTable: [
+    { type: 'hotpot', weight: 10 }, { type: 'luosifen', weight: 10 },
+    { type: 'choudoufu', weight: 12 }, { type: 'leekbox', weight: 10 },
+    { type: 'pidan', weight: 8 }, { type: 'boba', weight: 8 },
+    { type: 'xigua', weight: 8 }, { type: 'yogurt', weight: 3 },
+  ],
+  hazardTable: [
+    { type: 'rock', weight: 42 }, { type: 'filter', weight: 20 },
+    { type: 'eel', weight: 18 }, { type: 'trash', weight: 20 },
+  ],
+  rivalNames: [],
+  boss: null,
+  intro: ['60 秒，能游多远游多远。', '喷得越狠越快，但屏幕会被屎糊住——看不清就撞。'],
+  tip: '上浮到水面换气会顺带把屏幕擦干净。',
+};
+
 export const getLevel = (i) => LEVELS[Math.max(0, Math.min(LEVELS.length - 1, i | 0))];
 export const levelCount = () => LEVELS.length;

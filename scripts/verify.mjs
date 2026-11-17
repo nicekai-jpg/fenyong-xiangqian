@@ -27,7 +27,7 @@ const stateExpr = `(() => {
     result: g.result ? { score: Math.round(g.result.score), rating: g.result.rating?.key, place: g.result.place, time: +g.result.time.toFixed(1), rows: g.result.ranking?.length ?? 0, liters: g.result.stats?.sprayedLiters } : null,
     settings: g.settings || null,
     oxygen: p ? +p.oxygen.toFixed(1) : null, cameraMode: g.settings?.camera || null,
-    levelIndex: g.levelIndex, upgrades: g.upgrades || {}, items: p?.items ?? [],
+    levelIndex: g.levelIndex, upgrades: g.upgrades || {}, items: p?.items ?? [], mode: g.mode, filth: p ? +(p.filth ?? 0).toFixed(2) : null,
     fatal: !document.getElementById('fatal')?.hidden,
     uiChars: document.getElementById('ui')?.textContent.length ?? 0,
   };
@@ -214,6 +214,34 @@ const checks = [
 
 
 
+
+
+  ['60秒冲刺', async () => withPage('v4.0 冲刺：侧视 + 喷→盲 + 上浮擦屏 + 结算', '?fast=1&screen=sprint', async (page) => {
+    await page.wait(1000);
+    const a = await page.json(stateExpr);
+    record('  进入冲刺模式（侧视）', a.scene === 'play' && a.mode === 'sprint' && a.settings?.camera === 'side', `scene=${a.scene} mode=${a.mode} cam=${a.settings?.camera}`);
+    record('  极简冲刺 HUD', (await page.eval('!!document.querySelector(".sprint-hud")')) === true);
+    await page.screenshot(`${OUT}/sprint.png`);
+    // 喷 3 秒 → 脏度上升、盲区生效
+    await page.eval(`(async () => { const g = window.__dsh.game; g.player.fuel = 100; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); await new Promise((r) => setTimeout(r, 3000)); return true; })()`);
+    const b = await page.json(stateExpr);
+    const blind = await page.eval('parseFloat(document.querySelector(".sprint-blind")?.style.opacity || "0")');
+    record('  连喷后屏幕变脏（blind 生效）', b.filth > 0.25 && blind > 0.15, `filth=${b.filth} blind=${blind}`);
+    await page.screenshot(`${OUT}/sprint-blind.png`);
+    // 上浮擦屏
+    await page.eval(`(() => { const g = window.__dsh.game; g.player.y = g.world.surfaceY + 20; return true; })()`);
+    await page.wait(1600);
+    const c = await page.json(stateExpr);
+    record('  上浮水面擦屏', c.filth < b.filth - 0.15, `filth ${b.filth} → ${c.filth}`);
+    // 时间到 → 冲刺结算
+    await page.eval(`(() => { const g = window.__dsh.game; g.time = g.world.sprintTime - 0.02; window.__dsh.simStep(0.05); return true; })()`);
+    await page.wait(800);
+    const d = await page.json(stateExpr);
+    record('  时间到进入冲刺结算', d.scene === 'sprintResults', d.scene);
+    const res = await page.json(`(() => { const el = document.querySelector('.sprint-res-big b'); return { dist: el ? Number(el.textContent) : null }; })()`);
+    record('  结算显示距离', res.dist > 0, JSON.stringify(res));
+    await page.screenshot(`${OUT}/sprint-results.png`);
+  })],
 
   ['进化词条', async () => withPage('进化：关卡间三选一 → 选中生效', '?fast=1&screen=upgrade', async (page) => {
     await page.wait(900);

@@ -143,6 +143,8 @@ export function createWorld(level) {
     length: level.length,
     finishX: level.length - 260,
     surfaceY: level.surfaceY ?? TUNNEL.SURFACE,
+    sprint: !!level.sprint,
+    sprintTime: level.sprintTime ?? 60,
     tutorial: !!level.tutorial,
     bounds,
     rng,
@@ -187,6 +189,7 @@ export function createWorld(level) {
     poopTint2: null,
     poopThin: 0,
     poopT: 0,
+    filth: 0,
     oxygen: TUNNEL.OXYGEN_MAX,
     oxygenLow: false,
     breathe: false,
@@ -464,6 +467,11 @@ export function updateSim(game, input, dt) {
 
   w.elapsed += dt;
   game.time += dt;
+  if (w.sprint && game.time >= w.sprintTime) {
+    w.finished = true;
+    finishRun(game, 'sprint');
+    return;
+  }
 
   const ix = clamp(Number.isFinite(input.axisX) ? input.axisX : 0, -1, 1);
   const iy = clamp(Number.isFinite(input.axisY) ? input.axisY : 0, -1, 1);
@@ -570,6 +578,16 @@ function updatePlayer(game, input, dt) {
       game.dead = true;
       game.events.push({ type: 'death', x: p.x, y: p.y, z: p.z });
     }
+  }
+
+  // v4.0 冲刺：喷得越久屏幕越脏；松手慢慢褪；上浮换气擦屏
+  if (w.sprint) {
+    const before = p.filth ?? 0;
+    if (p.spraying) p.filth = Math.min(1, before + 0.15 * dt);
+    else p.filth = Math.max(0, before - 0.03 * dt);
+    if (p.breathe) p.filth = Math.max(0, p.filth - 0.9 * dt);
+    game.stats.filthMax = Math.max(game.stats.filthMax ?? 0, p.filth);
+    game.stats.maxVx = Math.max(game.stats.maxVx ?? 0, p.vx);
   }
 
   const bulk = p.bulk;
@@ -1413,7 +1431,9 @@ function finishRun(game, cause) {
   const place = rows.findIndex((r) => r.isPlayer) + 1;
 
   const timeBonus = Math.max(0, Math.round((level.parTime - time) * SCORE.TIME_BONUS_PER_SEC));
-  const total = Math.round(game.score + timeBonus);
+  const total = w.sprint
+    ? Math.round(w.player.x / 10 + (game.stats.sprayLiters ?? 0) * 2 + (game.stats.maxVx ?? 0) * 0.2)
+    : Math.round(game.score + timeBonus);
 
   game.result = {
     cause,
@@ -1441,6 +1461,11 @@ function finishRun(game, cause) {
       maxCombo: game.stats.maxCombo ?? 0,
       hits: game.stats.hits ?? 0,
       foodsByType: game.stats.foodsByType ?? {},
+      sprint: w.sprint ? {
+        distance: Math.round(w.player.x),
+        maxSpeed: Math.round(game.stats.maxVx ?? w.player.vx ?? 0),
+        filthMax: +(game.stats.filthMax ?? w.player.filth ?? 0).toFixed(2),
+      } : null,
       brief: {
         wear: +(w.player.briefWear ?? 0).toFixed(3),
         lost: !!w.player.briefLost,
@@ -1483,6 +1508,7 @@ function sanitize(game) {
   p.bulk = clamp(p.bulk, 0, PHYS.BULK_MAX);
   p.hp = clamp(p.hp, 0, PHYS.HP_MAX);
   p.oxygen = clamp(p.oxygen, 0, TUNNEL.OXYGEN_MAX);
+  p.filth = clamp(p.filth ?? 0, 0, 1);
   p.briefWear = clamp(p.briefWear ?? 0, 0, 1);
   p.x = Math.max(120, p.x);
   p.y = clamp(p.y, b.top + p.r, b.bottom - p.r);
