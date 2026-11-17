@@ -6204,6 +6204,7 @@ function createRenderer(canvas) {
 
     // 隧道内壁
     const wallTex = texWall(cfg.wall);
+    wallTex.wrapS = THREE.MirroredRepeatWrapping;
     wallTex.repeat.set(9, Math.max(12, Math.round(length / 560)));
     wallTex.needsUpdate = true;
     const tunnelGeo = new THREE.CylinderGeometry(TR, TR, length + 5000, 40, 1, true);
@@ -6814,30 +6815,50 @@ function createRenderer(canvas) {
       camLook.lerp(_fpLook, f);
     }
 
-    // ---- 侧视横版：相机在玩家侧方，视线垂直前进方向，玩家约 35% 处、全身入画 ----
+    // ---- 3/4 侧后视角：侧后上方看玩家侧面，同时保留隧道纵深 ----
     if (sv > 0.001) {
-      const SIDE_D = 900;                                  // 侧方距离（长焦全身）
-      const sideFovV = 47;
-      const sideW = 2 * SIDE_D * Math.tan((sideFovV * Math.PI / 180) / 2);
-      const lead = sideW * 0.15;                           // 玩家移到画面 35%
-      _sidePos.set((p.z ?? 0) - SIDE_D, -(p.y ?? MIDY) + 30, (p.x ?? 0) + lead);
-      _sideLook.set(p.z ?? 0, -(p.y ?? MIDY) + 8, (p.x ?? 0) + lead);
+      const latD = 650, backD = 540, upD = 300;           // 横向 / 后方 / 上方
+      // 相机保持在水面以下（否则会透过水面平面看游戏，画面发灰/出现水面边缘切线）
+      const sideY = Math.min(-(p.y ?? MIDY) + upD, waterY - 55);
+      _sidePos.set((p.z ?? 0) - latD, sideY, (p.x ?? 0) - backD);
+      _sideLook.set((p.z ?? 0) + 210, -(p.y ?? MIDY) + 60, (p.x ?? 0) + 430);
       camera.position.lerp(_sidePos, sv);
       camLook.lerp(_sideLook, sv);
-      // 侧视时隐藏近处隧道壁/环形装饰（保留水面/天空/漂浮物/远端实体做视差）
-      const hideSeg = sv > 0.02;
-      if (hideSeg !== sideSegHidden) {
-        sideSegHidden = hideSeg;
-        for (const sg of segments) sg.visible = !hideSeg;
+      // 隧道壁保持可见（相机在洞外侧，BackSide 会自然露出远端内壁 → 纵深）
+      if (tunnelMesh) tunnelMesh.visible = true;
+      if (sideBackdrop) sideBackdrop.visible = false;
+      // 地面加成光带是贴地平面，3/4 俯视会露出平面边缘切线 → side 下隐藏（隧道底部本身有内壁）
+      if (floorMesh) floorMesh.visible = false;
+      // 水面是 720 宽的长条平面，侧后机位在洞外侧，会看到水面平面边缘切线 → side 下加宽盖住镜头
+      if (waterMesh) waterMesh.scale.x = 2.8;
+      if (waterShimmer) waterShimmer.scale.x = 2.8;
+      if (skyTint) skyTint.scale.x = 2.8;
+      // 水线泡沫是 10x4x16000 的超长亮条，从 3/4 机位会变成一条横贯屏幕的亮线 → side 下隐藏
+      if (waterFoamL) waterFoamL.visible = false;
+      if (waterFoamR) waterFoamR.visible = false;
+      // 只隐藏离镜头最近的那 1~2 段环形装饰，远端环/管道保留做纵深与速度感
+      const camZ0 = (p.x ?? 0) - backD;
+      if (sv > 0.02) {
+        sideSegHidden = true;
+        for (let si = 0; si < segments.length; si++) {
+          const sg = segments[si];
+          sg.visible = !(Math.abs(sg.position.z - camZ0) < 430);
+        }
+      } else if (sideSegHidden) {
+        sideSegHidden = false;
+        for (const sg of segments) sg.visible = true;
       }
-      if (tunnelMesh) tunnelMesh.visible = !(sv > 0.55);
-      if (sideBackdrop) {
-        // 每 5 个贴图 tile 重新居中一次（保证始终盖住镜头，且接缝连续）
-        const step = 5 * 640;
-        sideBackdrop.visible = sv > 0.02;
-        sideBackdrop.material.opacity = 0.88 * sv;
-        sideBackdrop.position.z = Math.floor((p.x ?? 0) / step) * step + step * 0.5;
+    } else {
+      if (sideSegHidden) {
+        sideSegHidden = false;
+        for (const sg of segments) sg.visible = true;
       }
+      if (floorMesh && !floorMesh.visible) floorMesh.visible = true;
+      if (waterMesh) waterMesh.scale.x = 1;
+      if (waterShimmer) waterShimmer.scale.x = 1;
+      if (skyTint) skyTint.scale.x = 1;
+      if (waterFoamL) waterFoamL.visible = true;
+      if (waterFoamR) waterFoamR.visible = true;
     }
 
     // ---- near 电影感：横向侧倾 / 喷射后拉 + 贴地 / 速度感 ----
@@ -6889,9 +6910,9 @@ function createRenderer(canvas) {
     }
     // FOV：near 60 / far 64 / fp 78 / side 47（长焦横版）；喷射再拉伸；追尾速度越快略增
     let baseFov = lerp(lerp(TUNNEL.FOV, 64, m), 78, f);
-    baseFov = lerp(baseFov, 47, sv);
+    baseFov = lerp(baseFov, 52, sv);
     const speedRatio = clamp01(((p.vx ?? 0) - (TUNNEL.CRUISE_MAX ?? 420)) / 830);
-    const sprayExtra = p.spraying ? lerp(lerp(lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m), 8, f), 5, sv) : 0;
+    const sprayExtra = p.spraying ? lerp(lerp(lerp(TUNNEL.FOV_SPRAY - TUNNEL.FOV, 14, m), 8, f), 6, sv) : 0;
     const targetFov = baseFov + sprayExtra + speedRatio * 5 * nearW + fovKick + fx.burst * 3;
     fovKick = Math.max(0, fovKick - dt * 26);
     camera.fov = damp(camera.fov, targetFov, 6, dt);
