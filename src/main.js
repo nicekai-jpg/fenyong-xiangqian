@@ -11,7 +11,7 @@ import { createSplat } from './splat.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createWorld, updateSim, rollUpgradeChoices, pickUpgrade, UPGRADES } from './sim.js';
-import { LEVELS, getLevel, TUTORIAL, SPRINT } from './levels.js';
+import { LEVELS, getLevel, TUTORIAL, SPRINT, SPRINT_LEVELS } from './levels.js';
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -20,7 +20,7 @@ const params = new URLSearchParams(location.search);
 
 const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
-const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'sprintResults', 'gameover', 'victory'];
+const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'sprintSelect', 'sprintResults', 'gameover', 'victory'];
 
 /* ------------------------------ 选手配置 ------------------------------ */
 const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
@@ -31,6 +31,13 @@ function loadSettings() {
   } catch { /* file:// 下可能没有 localStorage */ }
   return { ...DEFAULT_SETTINGS };
 }
+function loadSprintBest() {
+  try { return JSON.parse(localStorage.getItem('dsh.sprintBest') || '{}') || {}; } catch { return {}; }
+}
+function saveSprintBest(best) {
+  try { localStorage.setItem('dsh.sprintBest', JSON.stringify(best)); } catch { /* ignore */ }
+}
+
 function saveSettings(s) {
   try { localStorage.setItem('dsh.swimmer', JSON.stringify(s)); } catch { /* ignore */ }
 }
@@ -68,6 +75,8 @@ const game = {
   campaign: { cleared: [], totalScore: 0 },
   upgrades: {},
   pendingNext: null,
+  sprintIndex: 0,
+  sprintBest: loadSprintBest(),
   settings: loadSettings(),
   quality: params.get('quality') || 'high',
 };
@@ -82,7 +91,11 @@ const handlers = {
   onStartLevel(i) { audio.unlock(); startLevel(i); },
   onCustomize() { setScene('customize'); },
   onTutorial() { startTutorial(); },
-  onSprint() { startSprint(); },
+  onSprint() { setScene('sprintSelect'); },
+  onSprintLevel(i) { startSprint(i); },
+  onSprintNext() { startSprint((game.sprintIndex + 1) % SPRINT_LEVELS.length); },
+  onSprintRetry() { startSprint(game.sprintIndex); },
+  onSprintSelect() { setScene('sprintSelect'); },
   onSkipTutorial() { startLevel(0); },
   onSettingsChange(next) {
     game.settings = { ...game.settings, ...next };
@@ -159,6 +172,9 @@ function setScene(name) {
         audio.stopMusic?.();
         audio.playEvent?.({ type: 'bossDown' });
         break;
+      case 'sprintSelect':
+        ui.showSprintSelect?.(SPRINT_LEVELS, game.sprintBest);
+        break;
       case 'sprintResults':
         ui.showSprintResults?.(game.result, game);
         break;
@@ -225,14 +241,17 @@ function startLevel(index) {
   return level;
 }
 
-/** v4.0 60 秒冲刺：固定侧视，比距离 */
-function startSprint() {
+/** v4.0 60 秒冲刺：固定侧视，比距离（3 张关卡） */
+function startSprint(index = 0) {
+  const i = clamp(index | 0, 0, SPRINT_LEVELS.length - 1);
+  const level = SPRINT_LEVELS[i];
   game.mode = 'sprint';
+  game.sprintIndex = i;
   if (!game._sprintPrevCam) game._sprintPrevCam = game.settings.camera || 'near';
   game.settings = { ...game.settings, camera: 'side' };
-  setupLevel(SPRINT);
+  setupLevel(level);
   setScene('play');
-  return SPRINT;
+  return level;
 }
 
 /** 新手教程：直接开一关短教学，不走进场卡 */
@@ -415,6 +434,14 @@ function stepSim(dt) {
       } else setScene('gameover');
     } else if (game.result) {
       if (game.mode === 'sprint') {
+        const sp = game.result.stats?.sprint;
+        if (sp) {
+          const key = sp.levelId ?? String(game.sprintIndex);
+          if (!game.sprintBest[key] || sp.distance > game.sprintBest[key]) {
+            game.sprintBest[key] = sp.distance;
+            saveSprintBest(game.sprintBest);
+          }
+        }
         setScene('sprintResults');
       } else if (game.tutorial) {
         completeTutorial();
@@ -570,7 +597,8 @@ function applyScreenParam() {
     if (screen === 'title') { setScene('title'); return true; }
     if (screen === 'customize') { setScene('customize'); return true; }
     if (screen === 'tutorial') { startTutorial(); return true; }
-    if (screen === 'sprint') { startSprint(); return true; }
+    if (screen === 'sprint') { startSprint(Number(params.get('level') || 0)); return true; }
+    if (screen === 'sprintSelect') { setScene('sprintSelect'); return true; }
     if (screen === 'upgrade') {
       game.upgrades = game.upgrades || {};
       game.pendingNext = 1;
@@ -680,14 +708,14 @@ function writeStatus(dt) {
     statusEl.textContent = JSON.stringify(window.__dsh.snap ? { ...window.__dsh.snap(), fps: game.fps, sceneT: +game.sceneT.toFixed(2), fatal: fatalShown, foods: game.world?.foods.length ?? 0, rivals: game.world?.rivals.length ?? 0, boss: game.world?.boss ? { active: game.world.boss.active, hp: Math.round(game.world.boss.hp), dead: game.world.boss.dead } : null,
       settings: game.settings, splats: splat.count, fx: { hitstop: +game.fx.hitstop.toFixed(3), slow: +game.fx.slow.toFixed(3) },
       oxygen: game.player ? +game.player.oxygen : null, camera: game.settings?.camera,
-      upgrades: game.upgrades, mode: game.mode, filth: game.player ? +(game.player.filth ?? 0).toFixed(2) : null, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
+      upgrades: game.upgrades, mode: game.mode, sprintIndex: game.sprintIndex, filth: game.player ? +(game.player.filth ?? 0).toFixed(2) : null, result: game.result ? { score: Math.round(game.result.score), rating: game.result.rating?.key, place: game.result.place, time: +game.result.time.toFixed(1), rows: game.result.ranking?.length ?? 0 } : null } : { hook: false });
   } catch (e) { statusEl.textContent = JSON.stringify({ error: String(e && e.message) }); }
 }
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
   game, LEVELS, getLevel,
-  setScene, startLevel, startSprint, startTutorial, goNextLevel, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
+  setScene, startLevel, startSprint, startTutorial, goNextLevel, SPRINT_LEVELS, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
   get vfx() { return renderer.vfx; },
   handlers,

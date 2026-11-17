@@ -216,11 +216,30 @@ const checks = [
 
 
 
+  ['60秒冲刺选关', async () => withPage('v4.0 冲刺选关：3 张图 → 进关', '?fast=1&screen=sprintSelect', async (page) => {
+    await page.wait(900);
+    const cards = await page.eval(`document.querySelectorAll('.ss-card').length`);
+    record('  选关页 3 张图', cards === 3, `cards=${cards}`);
+    await page.screenshot(`${OUT}/sprint-select.png`);
+    await page.eval(`(() => { const c = document.querySelector('.ss-card'); c && c.click(); return true; })()`);
+    await page.wait(900);
+    const a = await page.json(stateExpr);
+    record('  点图进入冲刺关', a.scene === 'play' && a.mode === 'sprint', `scene=${a.scene} mode=${a.mode}`);
+  })],
+
   ['60秒冲刺', async () => withPage('v4.0 冲刺：侧视 + 喷→盲 + 上浮擦屏 + 结算', '?fast=1&screen=sprint', async (page) => {
     await page.wait(1000);
     const a = await page.json(stateExpr);
     record('  进入冲刺模式（侧视）', a.scene === 'play' && a.mode === 'sprint' && a.settings?.camera === 'side', `scene=${a.scene} mode=${a.mode} cam=${a.settings?.camera}`);
     record('  极简冲刺 HUD', (await page.eval('!!document.querySelector(".sprint-hud")')) === true);
+    const lv = await page.json(`(() => { const w = window.__dsh.game.world; return { boosts: w.boosts?.length ?? 0, mines: w.hazards.filter((h) => h.type === 'mine').length, gates: w.hazards.filter((h) => h.type === 'gate').length }; })()`);
+    record('  P1 关卡有加速带/水雷/闸门', lv.boosts > 0 && lv.mines > 0 && lv.gates > 0, JSON.stringify(lv));
+    // 穿过加速带：直接加速 + 加分
+    await page.eval(`(() => { const g = window.__dsh.game, w = g.world, p = w.player, b = w.boosts.find((x) => !x.used); if (b) { p.x = b.x - 10; p.y = b.y; p.z = b.z; } return true; })()`);
+    const score0 = await page.eval('window.__dsh.game.score');
+    await page.wait(400);
+    const boosted = await page.eval(`(() => { const g = window.__dsh.game; return { used: g.world.boosts.filter((b) => b.used).length, score: g.score, vx: Math.round(g.player.vx) }; })()`);
+    record('  穿过加速带生效', boosted.used >= 1 && boosted.score > score0, JSON.stringify(boosted));
     await page.screenshot(`${OUT}/sprint.png`);
     // 喷 3 秒 → 脏度上升、盲区生效
     await page.eval(`(async () => { const g = window.__dsh.game; g.player.fuel = 100; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); await new Promise((r) => setTimeout(r, 3000)); return true; })()`);

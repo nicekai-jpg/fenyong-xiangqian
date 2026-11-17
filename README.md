@@ -87,6 +87,17 @@ open http://127.0.0.1:8123/
 
 一局结束结算：距离、最高速度、喷射升数、最脏程度。
 
+三张图：排污管冲刺（目标 3000 米）、生鲜市场冲刺（3400 米）、马桶神殿冲刺（3800 米）；
+每张都有自己的最好成绩记录。
+
+| 选关 | 加速带 |
+|---|---|
+| ![选关](screenshots/46-sprint-select.png) | ![加速带](screenshots/47-boost.png) |
+
+| 水雷（靠近红灯闪） | 闸门（上下移动） |
+|---|---|
+| ![水雷](screenshots/48-mine.png) | ![闸门](screenshots/49-gate.png) |
+
 | 冲刺中 | 喷多了会瞎 |
 |---|---|
 | ![冲刺](screenshots/42-sprint.png) | ![盲区](screenshots/43-sprint-blind.png) |

@@ -969,8 +969,41 @@ export function createUI(root, handlers = {}) {
   }
 
   /* ==========================================================================
-   * SPRINT —— v4.0 60 秒冲刺（极简 HUD + 盲区）
+   * SPRINT —— v4.0 60 秒冲刺（选关 / 极简 HUD / 结算）
    * ======================================================================== */
+  function showSprintSelect(levels, best) {
+    clear('sprintSelect');
+    const list = Array.isArray(levels) ? levels : [];
+    const bestMap = best || {};
+    screen.innerHTML = `
+      <div class="sprint-select">
+        <div class="sprint-select-head">
+          <div class="mono ss-kicker">SPRINT · 60 秒冲刺</div>
+          <h2 class="ss-title">选一张图，冲一把</h2>
+          <div class="ss-sub">60 秒内游得越远越好；喷得越快屏幕越脏，上浮换气能擦屏。</div>
+        </div>
+        <div class="ss-cards"></div>
+        <button class="clickable ss-back" type="button">返回标题 · TITLE</button>
+      </div>`;
+    const box = screen.querySelector('.ss-cards');
+    list.forEach((lv, i) => {
+      const b = bestMap[lv.id] ?? 0;
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'ss-card clickable';
+      card.style.setProperty('--ss-accent', lv.accent || '#ffd76a');
+      card.innerHTML = `
+        <span class="ss-no mono">0${i + 1}</span>
+        <span class="ss-name">${esc(lv.name)}</span>
+        <span class="ss-theme mono">${esc(lv.enName || '')}</span>
+        <span class="ss-target">目标 <b class="mono">${lv.target ?? 3000}</b> 米</span>
+        <span class="ss-best mono">最好 ${b ? b + ' 米' : '—'}</span>`;
+      card.addEventListener('click', () => call('onSprintLevel', i));
+      box.appendChild(card);
+    });
+    screen.querySelector('.ss-back').addEventListener('click', () => call('onTitle'));
+  }
+
   function showSprintPlay(game) {
     clear('sprint');
     screen.innerHTML = `
@@ -986,6 +1019,7 @@ export function createUI(root, handlers = {}) {
           <div class="sp-bar sp-hp"><span>HP</span><i><b></b></i></div>
           <div class="sp-bar sp-filth"><span>脏度</span><i><b></b></i></div>
         </div>
+        <div class="sprint-level mono">${esc(game?.level?.name || '60 秒冲刺')} · 目标 ${game?.level?.target ?? 3000} 米</div>
         <div class="sprint-hint mono">按住空格喷 / 浮到水面擦屏换气 / P 暂停</div>
         <div class="sprint-warn"></div>
         <div class="sprint-blind"></div>
@@ -1075,8 +1109,15 @@ export function createUI(root, handlers = {}) {
         </div>
       </div>`;
     const box = screen.querySelector('.sprint-res-btns');
-    box.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">再来一局</span><span class="btn-sub mono">RETRY</span>', () => call('onSprint')));
-    box.appendChild(mkBtn('', '<span class="btn-main">返回标题</span><span class="btn-sub mono">TITLE</span>', () => call('onTitle')));
+    box.appendChild(mkBtn('btn-primary btn-lg', '<span class="btn-main">再来一局</span><span class="btn-sub mono">RETRY</span>', () => call('onSprintRetry')));
+    box.appendChild(mkBtn('', '<span class="btn-main">下一张</span><span class="btn-sub mono">NEXT</span>', () => call('onSprintNext')));
+    box.appendChild(mkBtn('', '<span class="btn-main">选关</span><span class="btn-sub mono">LEVELS</span>', () => call('onSprintSelect')));
+    const lvId = r.stats?.sprint?.levelId;
+    const best = lvId && game?.sprintBest ? (game.sprintBest[lvId] ?? 0) : 0;
+    const bestEl = document.createElement('div');
+    bestEl.className = 'sprint-res-best mono';
+    bestEl.textContent = best ? `本关最好：${best} 米${dist >= best ? ' · 新纪录！' : ''}` : '';
+    screen.querySelector('.sprint-res-card').insertBefore(bestEl, box);
   }
 
   /* ==========================================================================
@@ -1364,7 +1405,7 @@ export function createUI(root, handlers = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
-    setTutorialStep, showTutorialDone, showUpgrade, showSprintPlay, showSprintResults,
+    setTutorialStep, showTutorialDone, showUpgrade, showSprintSelect, showSprintPlay, showSprintResults,
     update, handleEvent, toast, setMuted, setHUDVisible,
     setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };

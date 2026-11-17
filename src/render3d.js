@@ -1780,6 +1780,290 @@ export function createRenderer(canvas) {
     }
   }
 
+  /* ---------------------- 冲刺模式视觉：加速带 / 水雷 / 闸门 ---------------------- */
+  let sprintRoot = null;
+  let boostVisuals = [];
+  let mineVisuals = [];
+  let gateVisuals = [];
+  let sprintTheme = null;
+  let mineTrack = new Map();   // hazard -> {x,y,z,r}
+  let gateTrack = new Map();
+
+  function sprintStyle() {
+    if (themeId === 'reef') return { boost: 0x4ad8ff, accent: 0xbff4ff, mine: 0x2c4854, gate: 0x3e7284, gold: 0xffd76a, glow: 0x8fe8ff };
+    if (themeId === 'abyss') return { boost: 0xb07aff, accent: 0xffd76a, mine: 0x33254a, gate: 0x4c3a68, gold: 0xffd76a, glow: 0xd8b8ff };
+    return { boost: 0xa8f03c, accent: 0xe0ff9a, mine: 0x2f3a22, gate: 0x4c5830, gold: 0xffd76a, glow: 0xbcff6a };
+  }
+
+  function sprintClear() {
+    if (sprintRoot) { scene.remove(sprintRoot); disposeGroup(sprintRoot); sprintRoot = null; }
+    boostVisuals = []; mineVisuals = []; gateVisuals = [];
+    mineTrack = new Map(); gateTrack = new Map();
+  }
+
+  function buildSprintVisuals() {
+    sprintClear();
+    sprintRoot = new THREE.Group();
+    scene.add(sprintRoot);
+    const st = sprintStyle();
+
+    /* --- 加速带：发光环 + 沿轴滚动的箭头（low 只保留发光环） --- */
+    const boostCap = quality === 'low' ? 4 : 8;
+    for (let i = 0; i < boostCap; i++) {
+      const grp = new THREE.Group();
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: st.boost, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending,
+        depthWrite: false, side: THREE.DoubleSide,
+      });
+      const ring1 = new THREE.Mesh(new THREE.TorusGeometry(1, 0.045, 6, 30), ringMat);
+      grp.add(ring1);
+      const ring2 = new THREE.Mesh(new THREE.TorusGeometry(0.84, 0.022, 5, 24), ringMat.clone());
+      ring2.material.opacity = 0.5;
+      grp.add(ring2);
+      const arrows = [];
+      let core = null;
+      if (quality !== 'low') {
+        // 环上 4 个朝前的大箭头（方向感）
+        const arrowMat = new THREE.MeshBasicMaterial({
+          color: st.accent, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false,
+        });
+        for (let a = 0; a < 4; a++) {
+          const ang = Math.PI / 4 + (a / 4) * TAU;
+          const ar = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.42, 6), arrowMat);
+          ar.rotation.x = Math.PI / 2;      // 锥尖朝 +z（前进方向）
+          ar.position.set(Math.cos(ang) * 0.62, Math.sin(ang) * 0.62, 0);
+          grp.add(ar);
+          arrows.push(ar);
+        }
+        // 中轴三连箭头（滚动循环）
+        for (let a = 0; a < 3; a++) {
+          const ar = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.3, 6), arrowMat);
+          ar.rotation.x = Math.PI / 2;
+          ar.userData.base = a / 3;
+          ar.userData.axis = true;
+          grp.add(ar);
+          arrows.push(ar);
+        }
+        core = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.5, 6), new THREE.MeshBasicMaterial({
+          color: st.gold, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false,
+        }));
+        core.rotation.x = Math.PI / 2;
+        grp.add(core);
+      }
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texGlow(), color: st.glow, transparent: true, opacity: 0.4,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glow.scale.setScalar(1.8);
+      grp.add(glow);
+      grp.visible = false;
+      sprintRoot.add(grp);
+      boostVisuals.push({ grp, ring1, ring2, arrows, core, glow, phase: i * 0.83, prevPx: undefined });
+    }
+
+    /* --- 水雷：圆雷 + 触须 + 红灯 --- */
+    const mineCap = quality === 'low' ? 6 : 10;
+    const mineBodyGeo = mergedGeo((k) => {
+      k.add(geoSph(), M(0, 0, 0, 0, 0, 0, 1, 1, 1), 0xcfd8c4);
+      k.add(geoTorus(1.0, 0.1, 5, 16), M(0, 0, 0, Math.PI / 2, 0, 0), 0xffe08a);
+      for (let a = 0; a < 6; a++) {
+        const ang = (a / 6) * TAU;
+        const px = Math.cos(ang) * 0.92, py = Math.sin(ang) * 0.92;
+        k.add(geoCone(), M(px, py, 0, Math.PI / 2, 0, ang, 0.11, 0.44, 0.11), 0xe8f0dc);
+      }
+    });
+    const mineBodyMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, color: new THREE.Color(0x8a9078) });
+    const tentacleGeo = new THREE.CylinderGeometry(0.055, 0.085, 1.6, 5);
+    for (let i = 0; i < mineCap; i++) {
+      const grp = new THREE.Group();
+      const body = new THREE.Mesh(mineBodyGeo, mineBodyMat);
+      grp.add(body);
+      const tentacles = [];
+      for (let t = 0; t < 4; t++) {
+        const ang = (t / 4) * TAU;
+        const tm = new THREE.Mesh(tentacleGeo, new THREE.MeshLambertMaterial({ color: 0x5a6a4a, flatShading: true }));
+        tm.position.set(Math.cos(ang) * 0.55, -1.5, Math.sin(ang) * 0.55);
+        tm.userData.ang = ang;
+        grp.add(tm);
+        tentacles.push(tm);
+      }
+      const light = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texGlow(), color: 0xff3a2a, transparent: true, opacity: 0.8,
+        blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      light.scale.setScalar(1.25);
+      light.position.set(0, 1.05, 0);
+      grp.add(light);
+      grp.visible = false;
+      sprintRoot.add(grp);
+      mineVisuals.push({ grp, body, tentacles, light, phase: i * 1.7 });
+    }
+
+    /* --- 闸门：金属格栅横跨隧道 --- */
+    const gateCap = 3;
+    const gateGeo = mergedGeo((k) => {
+      // 横向/纵向格栅（归一化到半径 1 的圆盘）
+      for (let gx = -4; gx <= 4; gx++) {
+        const x = gx * 0.21;
+        const hh = Math.sqrt(Math.max(0.02, 1 - x * x));
+        k.add(geoBox(), M(x, 0, 0, 0, 0, 0, 0.035, hh * 2, 0.055), 0x8a9a88);
+      }
+      for (let gy = -3; gy <= 3; gy++) {
+        const y = gy * 0.25;
+        const hw = Math.sqrt(Math.max(0.02, 1 - y * y));
+        k.add(geoBox(), M(0, y, 0, 0, 0, 0, hw * 2, 0.035, 0.055), 0x6f8070);
+      }
+      k.add(geoTorus(1.0, 0.06, 6, 30), M(0, 0, 0, 0, 0, 0, 1, 1, 1), 0xffd76a);
+      // 底部警示条
+      k.add(geoBox(), M(0, -0.93, 0.01, 0, 0, 0, 1.7, 0.1, 0.06), 0xffd76a);
+    });
+    const gateMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, color: new THREE.Color(0xb8c4b4) });
+    for (let i = 0; i < gateCap; i++) {
+      const grp = new THREE.Group();
+      const grille = new THREE.Mesh(gateGeo, gateMat);
+      grp.add(grille);
+      const scanMat = new THREE.MeshBasicMaterial({
+        color: st.gold, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+      });
+      const scan = new THREE.Mesh(new THREE.PlaneGeometry(2, 0.22), scanMat);
+      scan.position.z = 0.02;
+      grp.add(scan);
+      grp.visible = false;
+      sprintRoot.add(grp);
+      gateVisuals.push({ grp, grille, scan, phase: i * 2.1 });
+    }
+    sprintTheme = themeId;
+  }
+
+  /** 水雷爆炸：冲击波 + 水花 + 闪屏震屏（复用 vfx） */
+  function mineBlast(x, y, z, r) {
+    vfx.emit('shock', { x, y, z, radius: r * 5.4, life: 0.5, color: 0xffd9a0 });
+    vfx.emit('shock', { x, y, z, radius: r * 3.4, life: 0.8, color: 0xff7a3a });
+    vfx.emit('burst', { x, y, z, n: quality === 'low' ? 8 : 20, power: 640, color: 0xffe0b0 });
+    vfx.emit('bubbles', { x, y, z, n: quality === 'low' ? 8 : 18, color: 0xdfffe8, spread: r * 3 });
+    flash(0xffb070, 0.22);
+    addShake(0.8);
+  }
+
+  /** 每帧同步 world.boosts / hazards(mine/gate) 到视觉池 */
+  function updateSprint(game, dt) {
+    const w = game?.world;
+    if (!w) {
+      if (sprintRoot) sprintRoot.visible = false;
+      return;
+    }
+    if (sprintTheme !== themeId) { sprintTheme = themeId; buildSprintVisuals(); }
+    if (!sprintRoot) return;
+    sprintRoot.visible = true;
+    const st = sprintStyle();
+    const p = w.player || {};
+    const px = p.x ?? 0, py = p.y ?? MIDY, pz = p.z ?? 0;
+    const x0 = px - 220, x1 = px + 4400;
+
+    // ---- 加速带 ----
+    const boosts = w.boosts ?? [];
+    const lowQ = quality === 'low';
+    let bi = 0;
+    for (let i = 0; i < boosts.length && bi < boostVisuals.length; i++) {
+      const b = boosts[i];
+      if ((b.x ?? 0) < x0 || (b.x ?? 0) > x1) continue;
+      const v = boostVisuals[bi++];
+      const r = b.r ?? 110;
+      v.grp.visible = true;
+      v.grp.position.set(b.z ?? 0, -(b.y ?? MIDY), b.x ?? 0);
+      v.grp.scale.setScalar(r);
+      v.grp.rotation.z = Math.sin(time * 1.5 + v.phase) * 0.05;
+      v.ring1.material.opacity = 0.6 + Math.sin(time * 3.2 + v.phase) * 0.2;
+      v.ring2.material.opacity = 0.35 + Math.sin(time * 2.6 + v.phase + 1) * 0.15;
+      if (v.glow) v.glow.material.opacity = 0.3 + Math.sin(time * 4 + v.phase) * 0.12;
+      for (let a = 0; a < v.arrows.length; a++) {
+        const ar = v.arrows[a];
+        if (!ar.userData.axis) { ar.position.z = Math.sin(time * 3 + v.phase + a) * 0.04; continue; }
+        const k = (time * 1.4 + ar.userData.base + v.phase) % 1;
+        ar.position.z = -0.4 + k * 0.8;
+        ar.scale.setScalar(0.75 + Math.sin(k * Math.PI) * 0.55);
+      }
+      if (v.core) {
+        v.core.position.z = Math.sin(time * 2.4 + v.phase) * 0.06;
+        v.core.material.opacity = 0.6 + Math.sin(time * 5 + v.phase) * 0.25;
+      }
+      // 穿过瞬间：发光粒子 + 气泡
+      if (v.prevPx !== undefined && v.prevPx < (b.x ?? 0) && px >= (b.x ?? 0)) {
+        vfx.emit('burst', { x: b.z ?? 0, y: -(b.y ?? MIDY), z: b.x ?? 0, n: lowQ ? 5 : 12, power: 360, color: st.accent, spectrum: false });
+        vfx.emit('bubbles', { x: b.z ?? 0, y: -(b.y ?? MIDY), z: b.x ?? 0, n: lowQ ? 4 : 10, color: st.glow, spread: r * 2.2 });
+      }
+      v.prevPx = px;
+    }
+    for (; bi < boostVisuals.length; bi++) boostVisuals[bi].grp.visible = false;
+
+    // ---- 水雷 / 闸门 ----
+    const seenMines = new Set();
+    const seenGates = new Set();
+    let mi = 0, gi = 0;
+    for (let i = 0; i < w.hazards.length; i++) {
+      const h = w.hazards[i];
+      if (h.type === 'mine') {
+        seenMines.add(h);
+        if (h.hit || h.dead || h.exploded) continue;
+        mineTrack.set(h, { x: h.x ?? 0, y: h.y ?? MIDY, z: h.z ?? 0, r: h.r ?? 34 });
+        if ((h.x ?? 0) < x0 || (h.x ?? 0) > x1) continue;
+        if (mi >= mineVisuals.length) continue;
+        const v = mineVisuals[mi++];
+        const r = h.r ?? 34;
+        v.grp.visible = true;
+        v.grp.position.set(h.z ?? 0, -(h.y ?? MIDY) + Math.sin(time * 1.4 + v.phase) * 4, h.x ?? 0);
+        v.grp.scale.setScalar(r);
+        v.grp.rotation.y = time * (0.35 + (v.phase % 0.2)) + v.phase;
+        const dist = Math.hypot((h.x ?? 0) - px, (h.y ?? MIDY) - py, (h.z ?? 0) - pz);
+        const warn = clamp01(1 - dist / 900);
+        const blink = Math.sin(time * (5 + warn * 20) + v.phase) > 0;
+        v.light.material.opacity = 0.3 + (blink ? 0.7 : 0.1) * (0.5 + warn);
+        v.light.material.color.setHex(warn > 0.45 ? 0xff2a1a : 0xff7a3a);
+        v.light.scale.setScalar(0.9 + warn * 0.5 + (blink ? 0.15 : 0));
+        for (let t = 0; t < v.tentacles.length; t++) {
+          const tm = v.tentacles[t];
+          const a = tm.userData.ang;
+          tm.rotation.z = Math.sin(time * 1.8 + a + v.phase) * 0.22;
+          tm.rotation.x = Math.cos(time * 1.5 + a) * 0.18;
+        }
+        if (warn > 0.4 && Math.random() < 0.12) {
+          vfx.emit('bubbles', { x: h.z ?? 0, y: -(h.y ?? MIDY) + 30, z: h.x ?? 0, n: 1, color: 0xff9a5a, spread: 40 });
+        }
+      } else if (h.type === 'gate') {
+        seenGates.add(h);
+        if (h.hit || h.dead) continue;
+        gateTrack.set(h, { x: h.x ?? 0, y: h.y ?? MIDY, z: h.z ?? 0, r: h.r ?? TR });
+        if ((h.x ?? 0) < x0 || (h.x ?? 0) > x1) continue;
+        if (gi >= gateVisuals.length) continue;
+        const v = gateVisuals[gi++];
+        const r = h.r ?? TR;
+        v.grp.visible = true;
+        v.grp.position.set(h.z ?? 0, -(h.y ?? MIDY), h.x ?? 0);
+        v.grp.scale.setScalar(r * 0.99);
+        v.grp.rotation.z = Math.sin(time * 0.6 + v.phase) * 0.02;
+        v.scan.position.y = Math.sin(time * 1.6 + v.phase) * 0.9;
+        v.scan.material.opacity = 0.25 + Math.sin(time * 4 + v.phase) * 0.15;
+      }
+    }
+    for (; mi < mineVisuals.length; mi++) mineVisuals[mi].grp.visible = false;
+    for (; gi < gateVisuals.length; gi++) gateVisuals[gi].grp.visible = false;
+
+    // 水雷消失/被撞 → 爆炸（数据被移除或标记 hit/dead）
+    for (const [h, rec] of mineTrack) {
+      if (!seenMines.has(h) || h.hit || h.dead || h.exploded) {
+        mineBlast(rec.z, -rec.y, rec.x, rec.r);
+        mineTrack.delete(h);
+      }
+    }
+    // 闸门被撞/移除：火花（无爆炸）
+    for (const [h, rec] of gateTrack) {
+      if (!seenGates.has(h) || h.hit || h.dead) {
+        vfx.emit('burst', { x: rec.z, y: -rec.y, z: rec.x, n: lowQ ? 5 : 12, power: 420, color: st.gold });
+        gateTrack.delete(h);
+      }
+    }
+  }
+
   /* ---------------------------- 相机与屏幕特效 ---------------------------- */
   const camLook = new THREE.Vector3(0, CENTER3 + 60, 800);
   const camLookTarget = new THREE.Vector3();
@@ -1969,6 +2253,7 @@ export function createRenderer(canvas) {
     const root = new THREE.Group();
     themeRoot = root;
     scene.add(root);
+    buildSprintVisuals();
 
     // 隧道内壁
     const wallTex = texWall(cfg.wall);
@@ -3318,6 +3603,7 @@ export function createRenderer(canvas) {
       updateRivals(game, dt);
       updateFoods(game, dt);
       updateHazards(game, dt);
+      updateSprint(game, dt);
       ensureBoss(game);
       updateBoss(game, dt);
     }

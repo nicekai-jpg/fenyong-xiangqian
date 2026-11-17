@@ -223,6 +223,21 @@ export function createWorld(level) {
           dmg: 0, slow: TUNING.trashDrag, phase: rng.range(0, TAU),
           baseY: spot.y, baseZ: spot.z,
         });
+      } else if (hz.type === 'mine') {
+        const r = rng.range(40, 54);
+        world.hazards.push({
+          id: `mine-${i}`, type: 'mine', x: spot.x, y: spot.y, z: spot.z, r,
+          hitR: r * TUNING.hazardHitScale, dmg: 26, alive: true,
+          phase: rng.range(0, TAU), baseY: spot.y,
+        });
+      } else if (hz.type === 'gate') {
+        const r = rng.range(64, 86);
+        world.hazards.push({
+          id: `gate-${i}`, type: 'gate', x: spot.x, y: spot.y, z: spot.z, r,
+          hitR: r * TUNING.hazardHitScale, dmg: 18,
+          phase: rng.range(0, TAU), baseY: spot.y,
+          amp: rng.range(120, 210), speed: rng.range(1.1, 1.9),
+        });
       } else {
         const r = rng.range(38, 58);
         world.hazards.push({
@@ -231,6 +246,19 @@ export function createWorld(level) {
           dmg: 1, phase: rng.range(0, TAU),
         });
       }
+    }
+  }
+
+  // 冲刺加速带
+  world.boosts = [];
+  if (level.sprint && level.boostEvery) {
+    for (let i = 0; i < (level.boostCount ?? 12); i++) {
+      const bx = 2200 + i * level.boostEvery + rng.range(-200, 200);
+      const by = clamp(rng.range(bounds.top + 120, bounds.bottom - 120), bounds.top + 120, bounds.bottom - 120);
+      world.boosts.push({
+        id: `boost-${i}`, type: 'boost', x: bx, y: by, z: rng.range(-160, 160),
+        r: 190, used: false, phase: rng.range(0, TAU),
+      });
     }
   }
 
@@ -710,6 +738,7 @@ function updatePlayer(game, input, dt) {
 
   // —— 7) 障碍碰撞（净化网/垃圾是环境减速，礁石/电鳗/冲水弹才掉血）——
   for (const h of w.hazards) {
+    if (h.type === 'mine' && h.alive === false) continue;
     const hr = h.hitR ?? h.r;
     const dd = d3(p.x, p.y, p.z, h.x, h.y, h.z ?? 0);
     if (h.type === 'filter' || h.type === 'trash') {
@@ -724,18 +753,34 @@ function updatePlayer(game, input, dt) {
     }
     if (p.inv > 0) continue;
     if (dd < p.r + hr) {
+      const heavy = h.type === 'mine' || h.type === 'gate';
       if (w.sprint) {
         // 冲刺模式：撞上就是重罚——掉速 + 眩晕，盲区瞎冲必吃瘪
-        p.vx *= 0.32;
+        p.vx *= heavy ? 0.2 : 0.32;
         p.vy *= 0.4;
         p.vz *= 0.4;
         p.stun = Math.max(p.stun ?? 0, 0.55);
-        game.events.push({ type: 'slam', x: p.x, y: p.y, z: p.z });
-        hurtPlayer(game, PHYS.HIT_DMG * 1.6, h);
+        game.events.push({ type: heavy ? 'mineBoom' : 'slam', x: p.x, y: p.y, z: p.z });
+        hurtPlayer(game, (heavy ? (h.dmg || 20) : PHYS.HIT_DMG) * (h.type === 'mine' ? 1.0 : 1.6), h);
+        if (h.type === 'mine') { h.alive = false; h.hit = true; h.exploded = true; }
       } else {
         hurtPlayer(game, h.type === 'jet' ? (h.dmg || TUNING.bossJetDmg) : PHYS.HIT_DMG, h);
       }
       if (game.dead) return;
+    }
+  }
+
+  // —— 7.5) 加速带：穿过直接加速 + 回一点粪能
+  if (w.boosts) {
+    for (const b of w.boosts) {
+      if (b.used) continue;
+      if (Math.abs(p.x - b.x) > b.r * 0.9) continue;
+      if (lat2(p.y, p.z, b.y, b.z) > b.r * 1.15) continue;
+      b.used = true;
+      p.vx += 420;
+      p.fuel = Math.min(PHYS.FUEL_MAX, p.fuel + 12);
+      game.events.push({ type: 'boost', x: b.x, y: b.y, z: b.z });
+      game.score += 200;
     }
   }
 
@@ -1048,6 +1093,10 @@ function updateHazards(game, dt) {
     } else if (h.type === 'trash') {
       h.y = h.baseY + Math.sin(h.phase * 1.6) * 8;
       h.z = h.baseZ + Math.sin(h.phase * 1.3 + 0.4) * 10;
+    } else if (h.type === 'gate') {
+      h.y = h.baseY + Math.sin(h.phase * h.speed) * h.amp;
+    } else if (h.type === 'mine') {
+      h.y = h.baseY + Math.sin(h.phase * 0.9) * 6;
     } else if (h.type === 'jet') {
       h.x += h.vx * dt;
       h.y += h.vy * dt;
@@ -1427,7 +1476,16 @@ function finishRun(game, cause) {
   }
 
   const ratio = level.parTime > 0 ? time / level.parTime : 1;
-  const rating = RATINGS.find((rr) => ratio <= rr.min) ?? RATINGS[RATINGS.length - 1];
+  let rating = RATINGS.find((rr) => ratio <= rr.min) ?? RATINGS[RATINGS.length - 1];
+  if (w.sprint) {
+    const d = w.player.x;
+    const tgt = level.target ?? 3000;
+    const r2 = d / tgt;
+    rating = r2 >= 1.15 ? { key: '真·国产3A', label: '马桶之神', color: '#ffd76a' }
+      : r2 >= 1.0 ? { key: 'S', label: 'S 级食神', color: '#b7ff6a' }
+        : r2 >= 0.8 ? { key: 'A', label: 'A 级选手', color: '#6ff3ff' }
+          : { key: 'B', label: 'B 级菜鸟', color: '#a98bff' };
+  }
 
   const rows = [];
   rows.push({ name: '你', isPlayer: true, time, color: '#ffd76a', eaten: w.player.totalEaten });
@@ -1472,6 +1530,9 @@ function finishRun(game, cause) {
       hits: game.stats.hits ?? 0,
       foodsByType: game.stats.foodsByType ?? {},
       sprint: w.sprint ? {
+        levelId: level.id,
+        levelName: level.name,
+        target: level.target ?? 3000,
         distance: Math.round(w.player.x),
         maxSpeed: Math.round(game.stats.maxVx ?? w.player.vx ?? 0),
         filthMax: +(game.stats.filthMax ?? w.player.filth ?? 0).toFixed(2),
