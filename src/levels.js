@@ -240,8 +240,10 @@ export const SPRINT = {
     { type: 'xigua', weight: 8 }, { type: 'yogurt', weight: 3 },
   ],
   hazardTable: [
-    { type: 'rock', weight: 42 }, { type: 'filter', weight: 20 },
-    { type: 'eel', weight: 18 }, { type: 'trash', weight: 20 },
+    { type: 'rock', weight: 42, density: 1 / 240 },
+    { type: 'filter', weight: 20, density: 1 / 800 },
+    { type: 'eel', weight: 18, density: 1 / 900 },
+    { type: 'trash', weight: 20, density: 1 / 700 },
   ],
   rivalNames: [],
   boss: null,

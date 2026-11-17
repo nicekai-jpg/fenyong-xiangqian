@@ -1662,3 +1662,11 @@
 .sprint-res-stats b { font-size: calc(var(--u) * 20); color: #ffd76a; }
 .sprint-res-btns { display: flex; justify-content: center; gap: calc(var(--u) * 12); margin-top: calc(var(--u) * 26); }
 .sprint-res-note { margin-top: calc(var(--u) * 14); font-size: calc(var(--u) * 10); letter-spacing: .14em; color: rgba(244,239,227,.3); }
+.sprint-warn { position: absolute; inset: 0; pointer-events: none; }
+.sp-warn {
+  position: absolute; transform: translate(-50%, -50%);
+  font-style: normal; font-size: calc(var(--u) * 26);
+  color: #ff5a4d; text-shadow: 0 0 calc(var(--u) * 12) rgba(255,90,77,.8);
+  animation: spWarnPulse .5s ease-in-out infinite alternate;
+}
+@keyframes spWarnPulse { from { transform: translate(-50%,-50%) scale(.9); } to { transform: translate(-50%,-50%) scale(1.15); } }

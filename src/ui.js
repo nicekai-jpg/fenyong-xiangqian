@@ -987,6 +987,7 @@ export function createUI(root, handlers = {}) {
           <div class="sp-bar sp-filth"><span>脏度</span><i><b></b></i></div>
         </div>
         <div class="sprint-hint mono">按住空格喷 / 浮到水面擦屏换气 / P 暂停</div>
+        <div class="sprint-warn"></div>
         <div class="sprint-blind"></div>
       </div>`;
     hud = {
@@ -999,6 +1000,7 @@ export function createUI(root, handlers = {}) {
       sprintHp: screen.querySelector('.sp-hp b'),
       sprintFilth: screen.querySelector('.sp-filth b'),
       sprintBlind: screen.querySelector('.sprint-blind'),
+      sprintWarn: screen.querySelector('.sprint-warn'),
       cache: { t: -1, d: -1, s: -1, f: -1, o: -1, h: -1, fl: -1 },
     };
     updateSprint(game, 0);
@@ -1024,6 +1026,24 @@ export function createUI(root, handlers = {}) {
     if (h.sprintBlind) {
       h.sprintBlind.style.opacity = (filth * 0.92).toFixed(3);
       h.sprintBlind.style.setProperty('--blur', (filth * 3.2).toFixed(2) + 'px');
+    }
+    // 前方障碍预警：被屎糊住就看不见（这是“瞎”的代价）
+    if (h.sprintWarn && game.project) {
+      const w = game.world;
+      const warnAlpha = Math.max(0, 1 - filth * 1.55);
+      const list = [];
+      for (const hz of w.hazards) {
+        const dx = hz.x - p.x;
+        if (dx < 40 || dx > 1500) continue;
+        const s2 = game.project(hz.x, hz.y, hz.z ?? 0);
+        if (!s2 || s2.x < 0 || s2.x > 1600) continue;
+        list.push({ x: s2.x, y: s2.y, above: hz.y < p.y, d: dx });
+      }
+      list.sort((a, b) => a.d - b.d);
+      const html = list.slice(0, 5).map((it) =>
+        `<i class="sp-warn ${it.above ? 'up' : 'down'}" style="left:${it.x.toFixed(0)}px;top:${it.y.toFixed(0)}px;opacity:${warnAlpha.toFixed(2)}">${it.above ? '▲' : '▼'}</i>`
+      ).join('');
+      if (h._warn !== html) { h.sprintWarn.innerHTML = html; h._warn = html; }
     }
   }
 

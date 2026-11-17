@@ -583,9 +583,9 @@ function updatePlayer(game, input, dt) {
   // v4.0 冲刺：喷得越久屏幕越脏；松手慢慢褪；上浮换气擦屏
   if (w.sprint) {
     const before = p.filth ?? 0;
-    if (p.spraying) p.filth = Math.min(1, before + 0.15 * dt);
+    if (p.spraying) p.filth = Math.min(1, before + 0.18 * dt);
     else p.filth = Math.max(0, before - 0.03 * dt);
-    if (p.breathe) p.filth = Math.max(0, p.filth - 0.9 * dt);
+    if (p.breathe) p.filth = Math.max(0, p.filth - 0.65 * dt);
     game.stats.filthMax = Math.max(game.stats.filthMax ?? 0, p.filth);
     game.stats.maxVx = Math.max(game.stats.maxVx ?? 0, p.vx);
   }
@@ -724,7 +724,17 @@ function updatePlayer(game, input, dt) {
     }
     if (p.inv > 0) continue;
     if (dd < p.r + hr) {
-      hurtPlayer(game, h.type === 'jet' ? (h.dmg || TUNING.bossJetDmg) : PHYS.HIT_DMG, h);
+      if (w.sprint) {
+        // 冲刺模式：撞上就是重罚——掉速 + 眩晕，盲区瞎冲必吃瘪
+        p.vx *= 0.32;
+        p.vy *= 0.4;
+        p.vz *= 0.4;
+        p.stun = Math.max(p.stun ?? 0, 0.55);
+        game.events.push({ type: 'slam', x: p.x, y: p.y, z: p.z });
+        hurtPlayer(game, PHYS.HIT_DMG * 1.6, h);
+      } else {
+        hurtPlayer(game, h.type === 'jet' ? (h.dmg || TUNING.bossJetDmg) : PHYS.HIT_DMG, h);
+      }
       if (game.dead) return;
     }
   }
