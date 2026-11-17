@@ -2388,10 +2388,10 @@ const TUTORIAL = {
 const SPRINT_LEVELS = [
   {
     id: 'sprint-sewer', index: -1, sprint: true,
-    name: '排污管冲刺', enName: 'SEWER SPRINT',
+    name: '排污主管道', enName: 'MAIN SEWER PIPE',
     theme: 'sewer', accent: '#ffd76a', fogColor: 'rgba(58,74,38,.45)',
     objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
-    tagline: '快，还是要看得见？',
+    tagline: '下水道第一段：主管道。又宽又脏，冲就完了。',
     length: 90000, parTime: 60, sprintTime: 60, target: 3000,
     water: { top: 132, bottom: 838 }, surfaceY: 250, bgm: 'race1', seed: 90210,
     foodRate: 1 / 85,
@@ -2410,10 +2410,10 @@ const SPRINT_LEVELS = [
   },
   {
     id: 'sprint-reef', index: -1, sprint: true,
-    name: '生鲜市场冲刺', enName: 'REEF SPRINT',
+    name: '生鲜市场下水口', enName: 'MARKET DRAIN',
     theme: 'reef', accent: '#6ff3ff', fogColor: 'rgba(20,60,80,.45)',
     objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
-    tagline: '海鲜味更冲了。',
+    tagline: '下水道第二段：市场下水口。鱼腥味混着屎味。',
     length: 90000, parTime: 60, sprintTime: 60, target: 3400,
     water: { top: 132, bottom: 838 }, surfaceY: 235, bgm: 'race2', seed: 51244,
     foodRate: 1 / 95,
@@ -2432,10 +2432,10 @@ const SPRINT_LEVELS = [
   },
   {
     id: 'sprint-abyss', index: -1, sprint: true,
-    name: '马桶神殿冲刺', enName: 'ABYSS SPRINT',
+    name: '神殿马桶井', enName: 'TEMPLE MANHOLE',
     theme: 'abyss', accent: '#a98bff', fogColor: 'rgba(50,20,60,.5)',
     objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
-    tagline: '神明也在冲。',
+    tagline: '下水道第三段：神殿马桶井。直通马桶大帝的坑位。',
     length: 90000, parTime: 60, sprintTime: 60, target: 3800,
     water: { top: 132, bottom: 838 }, surfaceY: 265, bgm: 'race3', seed: 777001,
     foodRate: 1 / 105,
@@ -11507,7 +11507,7 @@ function createUI(root, handlers = {}) {
       screen.classList.toggle('help-open', helpOpen);
     });
     const mute = mkBtn('', muteMarkup(), () => call('onToggleMute'));
-    const sprintBtn = mkBtn('btn-primary btn-lg', '<span class="btn-main">60 秒冲刺</span><span class="btn-sub mono">SPRINT · 60S</span>', () => call('onSprint'));
+    const sprintBtn = mkBtn('btn-primary btn-lg', '<span class="btn-main">勇闯下水道</span><span class="btn-sub mono">SEWER RUN · 60S</span>', () => call('onSprint'));
     menu.appendChild(sprintBtn);
     menu.appendChild(start);
     menu.appendChild(tut);
@@ -12256,8 +12256,8 @@ function createUI(root, handlers = {}) {
     screen.innerHTML = `
       <div class="sprint-select">
         <div class="sprint-select-head">
-          <div class="mono ss-kicker">SPRINT · 60 秒冲刺</div>
-          <h2 class="ss-title">选一张图，冲一把</h2>
+          <div class="mono ss-kicker">SEWER RUN · 勇闯下水道</div>
+          <h2 class="ss-title">挑一段下水道，闯</h2>
           <div class="ss-sub">60 秒内游得越远越好；喷得越快屏幕越脏，上浮换气能擦屏。</div>
         </div>
         <div class="ss-cards"></div>
@@ -12297,7 +12297,7 @@ function createUI(root, handlers = {}) {
           <div class="sp-bar sp-hp"><span>HP</span><i><b></b></i></div>
           <div class="sp-bar sp-filth"><span>脏度</span><i><b></b></i></div>
         </div>
-        <div class="sprint-level mono">${esc(game?.level?.name || '60 秒冲刺')} · 目标 ${game?.level?.target ?? 3000} 米</div>
+        <div class="sprint-level mono">勇闯下水道 · ${esc(game?.level?.name || '排污主管道')} · 目标 ${game?.level?.target ?? 3000} 米</div>
         <div class="sprint-hint mono">按住空格喷 / 浮到水面擦屏换气 / P 暂停</div>
         <div class="sprint-warn"></div>
         <div class="sprint-blind"></div>
@@ -12371,7 +12371,7 @@ function createUI(root, handlers = {}) {
     screen.innerHTML = `
       <div class="sprint-res-screen">
         <div class="sprint-res-card">
-          <div class="sprint-res-kicker mono">60S SPRINT · 冲刺结束</div>
+          <div class="sprint-res-kicker mono">SEWER RUN · 勇闯下水道 · 冲刺结束</div>
           <div class="sprint-res-title">${esc(r.cause === 'sprint' ? '时间到' : '翻车了')}</div>
           <div class="sprint-res-main">
             <div class="sprint-res-big"><b class="mono">${dist}</b><span>米</span></div>
@@ -12383,7 +12383,7 @@ function createUI(root, handlers = {}) {
             <div><span>最脏</span><b class="mono">${filth}%</b></div>
           </div>
           <div class="sprint-res-btns"></div>
-          <div class="sprint-res-note mono">目标是游得更远：喷得狠就快，但屏幕会糊</div>
+          <div class="sprint-res-note mono">下水道没有尽头，只有更远——喷得狠就快，但屏幕会糊</div>
         </div>
       </div>`;
     const box = screen.querySelector('.sprint-res-btns');

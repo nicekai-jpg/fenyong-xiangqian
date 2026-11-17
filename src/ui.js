@@ -229,7 +229,7 @@ export function createUI(root, handlers = {}) {
       screen.classList.toggle('help-open', helpOpen);
     });
     const mute = mkBtn('', muteMarkup(), () => call('onToggleMute'));
-    const sprintBtn = mkBtn('btn-primary btn-lg', '<span class="btn-main">60 秒冲刺</span><span class="btn-sub mono">SPRINT · 60S</span>', () => call('onSprint'));
+    const sprintBtn = mkBtn('btn-primary btn-lg', '<span class="btn-main">勇闯下水道</span><span class="btn-sub mono">SEWER RUN · 60S</span>', () => call('onSprint'));
     menu.appendChild(sprintBtn);
     menu.appendChild(start);
     menu.appendChild(tut);
@@ -978,8 +978,8 @@ export function createUI(root, handlers = {}) {
     screen.innerHTML = `
       <div class="sprint-select">
         <div class="sprint-select-head">
-          <div class="mono ss-kicker">SPRINT · 60 秒冲刺</div>
-          <h2 class="ss-title">选一张图，冲一把</h2>
+          <div class="mono ss-kicker">SEWER RUN · 勇闯下水道</div>
+          <h2 class="ss-title">挑一段下水道，闯</h2>
           <div class="ss-sub">60 秒内游得越远越好；喷得越快屏幕越脏，上浮换气能擦屏。</div>
         </div>
         <div class="ss-cards"></div>
@@ -1019,7 +1019,7 @@ export function createUI(root, handlers = {}) {
           <div class="sp-bar sp-hp"><span>HP</span><i><b></b></i></div>
           <div class="sp-bar sp-filth"><span>脏度</span><i><b></b></i></div>
         </div>
-        <div class="sprint-level mono">${esc(game?.level?.name || '60 秒冲刺')} · 目标 ${game?.level?.target ?? 3000} 米</div>
+        <div class="sprint-level mono">勇闯下水道 · ${esc(game?.level?.name || '排污主管道')} · 目标 ${game?.level?.target ?? 3000} 米</div>
         <div class="sprint-hint mono">按住空格喷 / 浮到水面擦屏换气 / P 暂停</div>
         <div class="sprint-warn"></div>
         <div class="sprint-blind"></div>
@@ -1093,7 +1093,7 @@ export function createUI(root, handlers = {}) {
     screen.innerHTML = `
       <div class="sprint-res-screen">
         <div class="sprint-res-card">
-          <div class="sprint-res-kicker mono">60S SPRINT · 冲刺结束</div>
+          <div class="sprint-res-kicker mono">SEWER RUN · 勇闯下水道 · 冲刺结束</div>
           <div class="sprint-res-title">${esc(r.cause === 'sprint' ? '时间到' : '翻车了')}</div>
           <div class="sprint-res-main">
             <div class="sprint-res-big"><b class="mono">${dist}</b><span>米</span></div>
@@ -1105,7 +1105,7 @@ export function createUI(root, handlers = {}) {
             <div><span>最脏</span><b class="mono">${filth}%</b></div>
           </div>
           <div class="sprint-res-btns"></div>
-          <div class="sprint-res-note mono">目标是游得更远：喷得狠就快，但屏幕会糊</div>
+          <div class="sprint-res-note mono">下水道没有尽头，只有更远——喷得狠就快，但屏幕会糊</div>
         </div>
       </div>`;
     const box = screen.querySelector('.sprint-res-btns');

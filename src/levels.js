@@ -217,10 +217,10 @@ export const TUTORIAL = {
 export const SPRINT_LEVELS = [
   {
     id: 'sprint-sewer', index: -1, sprint: true,
-    name: '排污管冲刺', enName: 'SEWER SPRINT',
+    name: '排污主管道', enName: 'MAIN SEWER PIPE',
     theme: 'sewer', accent: '#ffd76a', fogColor: 'rgba(58,74,38,.45)',
     objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
-    tagline: '快，还是要看得见？',
+    tagline: '下水道第一段：主管道。又宽又脏，冲就完了。',
     length: 90000, parTime: 60, sprintTime: 60, target: 3000,
     water: { top: 132, bottom: 838 }, surfaceY: 250, bgm: 'race1', seed: 90210,
     foodRate: 1 / 85,
@@ -239,10 +239,10 @@ export const SPRINT_LEVELS = [
   },
   {
     id: 'sprint-reef', index: -1, sprint: true,
-    name: '生鲜市场冲刺', enName: 'REEF SPRINT',
+    name: '生鲜市场下水口', enName: 'MARKET DRAIN',
     theme: 'reef', accent: '#6ff3ff', fogColor: 'rgba(20,60,80,.45)',
     objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
-    tagline: '海鲜味更冲了。',
+    tagline: '下水道第二段：市场下水口。鱼腥味混着屎味。',
     length: 90000, parTime: 60, sprintTime: 60, target: 3400,
     water: { top: 132, bottom: 838 }, surfaceY: 235, bgm: 'race2', seed: 51244,
     foodRate: 1 / 95,
@@ -261,10 +261,10 @@ export const SPRINT_LEVELS = [
   },
   {
     id: 'sprint-abyss', index: -1, sprint: true,
-    name: '马桶神殿冲刺', enName: 'ABYSS SPRINT',
+    name: '神殿马桶井', enName: 'TEMPLE MANHOLE',
     theme: 'abyss', accent: '#a98bff', fogColor: 'rgba(50,20,60,.5)',
     objective: '60 秒内游得越远越好；喷得越快，屏幕越脏',
-    tagline: '神明也在冲。',
+    tagline: '下水道第三段：神殿马桶井。直通马桶大帝的坑位。',
     length: 90000, parTime: 60, sprintTime: 60, target: 3800,
     water: { top: 132, bottom: 838 }, surfaceY: 265, bgm: 'race3', seed: 777001,
     foodRate: 1 / 105,
