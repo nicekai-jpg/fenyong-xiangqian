@@ -764,6 +764,49 @@ html, body {
   100% { transform: none; }
 }
 
+/* ---- 这一发从哪来 / 什么样（右上标记）+ 擦一把 ---- */
+.title-mark {
+  position: absolute;
+  right: calc(var(--u) * 74);
+  top: calc(var(--u) * 260);
+  z-index: 6;
+  padding: calc(var(--u) * 5) calc(var(--u) * 12);
+  border: 1px solid rgba(255, 215, 106, .4);
+  background: rgba(10, 8, 4, .72);
+  font-size: calc(var(--u) * 12);
+  letter-spacing: .1em;
+  color: rgba(255, 215, 106, .92);
+  opacity: 0;
+  transform: translateX(calc(var(--u) * 12));
+  transition: opacity .2s ease, transform .2s ease;
+}
+.title-mark.show { opacity: 1; transform: none; }
+.title-wipe {
+  position: absolute;
+  left: calc(var(--u) * 600);
+  bottom: calc(var(--u) * 26);
+  z-index: 9;
+  padding: calc(var(--u) * 7) calc(var(--u) * 16);
+  border: 1px solid rgba(255, 215, 106, .5);
+  background: rgba(18, 12, 4, .82);
+  color: var(--gold, #ffd76a);
+  font-size: calc(var(--u) * 14);
+  letter-spacing: .08em;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease;
+}
+.title-wipe.show { opacity: 1; pointer-events: auto; }
+.title-wipe::before {
+  /* 来路指示：一小片方向光，从「这一发从哪来」那一侧亮起 */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--sx, 50%) var(--sy, 40%), rgba(255, 215, 106, .22), transparent 60%);
+  pointer-events: none;
+}
+
 /* 操作说明弹层 */
 .help-card {
   position: absolute;
@@ -8328,60 +8371,129 @@ function createRenderer(canvas) {
    * TITLE CHARGE —— 标题页 3D 演出：一泡大屎朝镜头冲过来
    * 只读 game.titleCharge（main 每帧写入的纯数值），不碰玩法状态。
    * 坐标就是 sim 坐标（x 前进 / y 向下 / z 左右），位置用 (sim.z, -sim.y, sim.x)。
+   *
+   * titleCharge 携带的「这一发」参数（由 titleAttract 每发抽一次，见那里 TRAJECTORIES）：
+   *   lane    'front' 从正前方怼 | 'left' 从左墙横插 | 'right' 从右墙横插 | 'low' 从洞底冲上来
+   *   form    'coil' 一长串 | 'lump' 一坨实心 | 'egg' 大蛋 | 'swirl' 螺旋 | 'load' 还没形（只是一股流）
+   *   color   0.0~1.0 咖色深浅（新屎偏黄绿，老屎偏深褐）
+   *   spin    本发是否乱转
    * ======================================================================== */
   const TITLE_SPEED = 1150;        // sim 单位/秒，约 2 秒从隧道深处怼到脸上
   const TITLE_Y = MIDY - 150;      // 屎的本体中心：对准标题下方那片空白（屏幕中部偏上）
   let titleRoot = null;
-  let titleBlob = null;
   let titleMouth = null;
+  let titleBeam = null;
+  let titleLump = null;
+  let titleCoil = null;
   let titleEyes = [];
   let titleLines = null;
   let titleGrit = null;
   let titleLight = null;
   let titleFogSaved = null;
+  let titleForm = '';
+  let titleColor = 0.2;
+
+  const TITLE_FORMS = ['coil', 'lump', 'egg', 'swirl', 'load'];
+  const BROWN_SET = [0x5a4a14, 0x4a3812, 0x3b2d13, 0x2f2510, 0x43340f, 0x352707, 0x2a220d, 0x1e180a];
+  const POOP_MATS = [];
+  function titleMat(i) {
+    if (!POOP_MATS[i]) {
+      POOP_MATS[i] = new THREE.MeshLambertMaterial({
+        vertexColors: true, flatShading: true, emissive: 0x5a4620, emissiveIntensity: 1.0,
+      });
+    }
+    return POOP_MATS[i];
+  }
+  /** 按"新鲜度"取咖色：0 = 刚窜出来偏黄绿，1 = 陈年深褐 */
+  function titleBrown(fresh, i) {
+    const cols = ['#5e5218', '#54460f', '#4a3c12', '#3f3210', '#352a0e', '#2b220c', '#211a09', '#171206'];
+    const idx = Math.round(clamp(fresh, 0, 1) * (cols.length - 1) + (i % 3) * 0.6);
+    return cols[clamp(idx, 0, cols.length - 1)];
+  }
+
+  /** 按形状重建本体几何（只在 form 变化时做） */
+  function buildTitleBody(form, fresh) {
+    if (titleLump) { titleRoot.remove(titleLump); titleLump.geometry.dispose(); titleLump = null; }
+    if (titleCoil) { titleRoot.remove(titleCoil); titleCoil = null; }
+    const kit = createKit();
+    if (form === 'coil') {
+      // 一长串：从镜头正前方一路连到隧道深处，像被拽出来的一条
+      for (let i = 0; i < 22; i++) {
+        const a = i * 1.7;
+        const r = Math.max(0, 40 - i * 1.6);
+        kit.add(geoIco(), M(
+          Math.cos(a) * r, Math.sin(a * 1.3) * r * 0.8, -i * 52,
+          a * 0.8, a * 1.4, a * 0.5,
+          78 - i * 2.2, 72 - i * 2, 70 - i * 2,
+        ), titleBrown(fresh, i));
+      }
+    } else if (form === 'lump') {
+      // 一坨实心：几颗大球挤在一起，坑坑洼洼
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.1;
+        const rr = i === 0 ? 0 : 46 + (i % 3) * 22;
+        kit.add(geoIco(), M(
+          Math.cos(a) * rr, Math.sin(a * 1.6) * rr * 0.8, -i * 34,
+          a, a * 1.7, a * 0.6,
+          150 + (i % 3) * 26, 132 + (i % 2) * 24, 140 + (i % 4) * 22,
+        ), titleBrown(fresh, i));
+      }
+    } else if (form === 'egg') {
+      // 大蛋：一个又高又圆的巨蛋（外层再糊两层，边缘不规则）
+      kit.add(geoIco(), M(0, 0, -60, 0.3, 0.6, 0.2, 190, 230, 190), titleBrown(fresh, 1));
+      kit.add(geoIco(), M(-40, 30, 40, 0.8, 0.2, 1.1, 90, 80, 90), titleBrown(fresh, 2));
+      kit.add(geoIco(), M(55, -50, 20, 1.4, 0.9, 0.4, 70, 64, 70), titleBrown(fresh, 3));
+      kit.add(geoIco(), M(10, -120, 30, 0.2, 1.3, 0.9, 60, 52, 60), titleBrown(fresh, 4));
+    } else {
+      // 螺旋：一圈圈往上盘，顶端收成小尖
+      for (let i = 0; i < 16; i++) {
+        const k = i / 15;
+        const a = i * 0.9;
+        const r = 70 * (1 - k * 0.75);
+        const s = 120 - k * 80;
+        kit.add(geoIco(), M(
+          Math.cos(a) * r, -k * 140 + 40, -k * 120 - 10,
+          a * 0.5, a, a * 0.3,
+          s, s * 0.82, s,
+        ), titleBrown(fresh, i));
+      }
+    }
+    // 'load'：只有那股屎柱，没有成形本体
+    titleLump = kit.empty ? null : kit.build(titleMat(0));
+    if (titleLump) {
+      titleLump.position.z = 0;
+      titleRoot.add(titleLump);
+    }
+    titleForm = form;
+    titleColor = fresh;
+  }
 
   function buildTitleCharge() {
     const root = new THREE.Group();
     root.visible = false;
     scene.add(root);
 
-    // 炮口：一团正在往外顶的褐色圆盘（屎是从这里窜出来的）
+    // 喷口：这一发是从哪冒出来的（井口 / 墙缝 / 地面盖板），画一圈脏色的口子
     const mouth = new THREE.Mesh(geoSph(), new THREE.MeshLambertMaterial({ color: 0x3a2a12, emissive: 0x140d05 }));
     mouth.scale.set(150, 150, 30);
     root.add(mouth);
+    titleMouth = mouth;
 
-    // 一束从本体射向镜头的屎柱（保证"窜"能看见，不管机位在哪）
-    const beamGeo = new THREE.CylinderGeometry(46, 18, 700, 10, 1, true);
-    beamGeo.rotateX(Math.PI / 2);          // 圆柱轴转到 +z（朝镜头）
-    const beam = new THREE.Mesh(beamGeo, new THREE.MeshLambertMaterial({
+    // 一道从喷口射出来的屎柱（保证"窜"看得见）
+    const beamGeo = new THREE.CylinderGeometry(46, 18, 900, 10, 1, true);
+    beamGeo.rotateX(Math.PI / 2);
+    titleBeam = new THREE.Mesh(beamGeo, new THREE.MeshLambertMaterial({
       color: 0x4a3812, emissive: 0x241a08, flatShading: true, transparent: true, opacity: 0.96,
     }));
-    beam.position.set(0, 0, 380);
-    root.add(beam);
+    titleBeam.position.set(0, 0, 430);
+    root.add(titleBeam);
 
-    // 巨屎本体：一串球体合并成一个 mesh（越靠近镜头越大，像被喷出来的一坨）
-    const kit = createKit();
-    const browns = [0x3b2d13, 0x2f2510, 0x43340f, 0x2a220d, 0x352707, 0x4a3812];
-    for (let i = 0; i < 18; i++) {
-      const a = i * 2.399;
-      const r = 20 + i * 13;
-      const rr = i === 0 ? 0 : 34 + (i % 4) * 16;
-      kit.add(geoIco(), M(
-        Math.cos(a) * rr, Math.sin(a * 1.7) * rr * 0.7, -r,
-        a * 0.8, a * 1.4, a * 0.5,
-        46 + (i % 4) * 14, 40 + (i % 3) * 12, 40 + (i % 5) * 12,
-      ), browns[i % browns.length]);
-    }
-    // 自发光一点，保证在昏暗的隧道里也能"扑脸"（Lambert 只吃环境光的话会黑成一坨）
-    const blob = kit.build(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x6a5424, emissiveIntensity: 1.0 }));
-    root.add(blob);
-
-    // 一张脸：一双瞪到极限的白眼（还有血丝红圈）+ 黑瞳 + 往下压的怒气眉
+    // 一张脸（有些形状干脆不长脸，所以每发按需显隐）
     const eyeW = new THREE.MeshBasicMaterial({ color: 0xfff8ea });
     const eyeB = new THREE.MeshBasicMaterial({ color: 0x080503 });
     const eyeR = new THREE.MeshBasicMaterial({ color: 0x8e1a10 });
     const browM = new THREE.MeshLambertMaterial({ color: 0x1a1208, emissive: 0x0a0702 });
-    const eyes = [];
+    titleEyes = [];
     for (const side of [-1, 1]) {
       const g = new THREE.Group();
       const rim = new THREE.Mesh(geoSph(), eyeR);
@@ -8394,7 +8506,6 @@ function createRenderer(canvas) {
       b.position.set(0, 0, 18);
       b.scale.set(26, 30, 12);
       g.add(b);
-      // 怒气眉：斜着压在眼睛上面
       const brow = new THREE.Mesh(geoBox(), browM);
       brow.position.set(0, 62, 16);
       brow.scale.set(100, 20, 18);
@@ -8402,26 +8513,26 @@ function createRenderer(canvas) {
       g.add(brow);
       g.position.set(side * 88, 70, 250);
       root.add(g);
-      eyes.push(g);
+      titleEyes.push(g);
     }
 
-    // 碎渣：绕本体乱飞的小石粒
+    // 碎渣
     const NG = 90;
     const gritGeo = new THREE.BufferGeometry();
     gritGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NG * 3), 3));
     const gritCol = new Float32Array(NG * 3);
     for (let i = 0; i < NG; i++) {
-      const c = new THREE.Color(i % 4 === 0 ? 0x7a6a20 : i % 3 === 0 ? 0x4a3812 : 0x241c0a);
+      const c = new THREE.Color(i % 4 === 0 ? 0x8a7a2a : i % 3 === 0 ? 0x5a4a14 : 0x241c0a);
       gritCol.set([c.r, c.g, c.b], i * 3);
     }
     gritGeo.setAttribute('color', new THREE.BufferAttribute(gritCol, 3));
-    const grit = new THREE.Points(gritGeo, new THREE.PointsMaterial({
+    titleGrit = new THREE.Points(gritGeo, new THREE.PointsMaterial({
       size: 22, vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false,
     }));
-    grit.frustumCulled = false;
-    root.add(grit);
+    titleGrit.frustumCulled = false;
+    root.add(titleGrit);
 
-    // 速度线：一圈从画面外射向中心的白色细线（冲刺感），挂在相机上
+    // 速度线（挂相机上）
     const NL = 72;
     const lp = new Float32Array(NL * 3 * 2);
     for (let i = 0; i < NL; i++) {
@@ -8432,20 +8543,28 @@ function createRenderer(canvas) {
     }
     const lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute('position', new THREE.BufferAttribute(lp, 3));
-    const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({
+    titleLines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({
       color: 0xfff0c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    lines.frustumCulled = false;
-    lines.renderOrder = 998;
-    lines.position.z = -260;     // 放在相机前方 260（相机朝向 -z）
-    camera.add(lines);
+    titleLines.frustumCulled = false;
+    titleLines.renderOrder = 998;
+    titleLines.position.z = -260;
+    camera.add(titleLines);
 
     titleRoot = root;
-    titleBlob = blob;
-    titleMouth = mouth;
-    titleEyes = eyes;
-    titleGrit = grit;
-    titleLines = lines;
+    titleForm = '';
+    buildTitleBody('coil', 0.3);
+  }
+
+  /** 每发开始/更换形状时按 titleCharge 里带的参数重建 */
+  function syncTitleLook(tc) {
+    const form = TITLE_FORMS.includes(tc.form) ? tc.form : 'coil';
+    const fresh = typeof tc.color === 'number' ? tc.color : 0.3;
+    if (form !== titleForm || Math.abs(fresh - titleColor) > 0.02) buildTitleBody(form, fresh);
+    // 'load' 和 'egg' 不长脸；其余都瞪着你
+    const hasFace = form !== 'load' && form !== 'egg' && (tc.lane === 'front' || tc.lane === 'low' || !tc.lane);
+    for (const e of titleEyes) e.visible = hasFace;
+    titleMouth.visible = form !== 'load' || true;
   }
 
   function updateTitleCharge(game, dt) {
@@ -8462,19 +8581,30 @@ function createRenderer(canvas) {
       if (titleLight) titleLight.visible = false;
       return;
     }
+    syncTitleLook(tc);
 
     const t = tc.t ?? 0;                    // 距离「糊脸」还剩多少秒（负数 = 已经怼上了）
     const lead = Math.max(0, -t);
     const recoil = clamp01(tc.recoil ?? 0); // 怼上后镜头往后一撤
-    // 机位：抬头盯着隧道上方那口探井（谁从上面窜下来都躲不掉）
-    camera.position.set(Math.sin(time * 0.6) * 26, CENTER3 + 16, titleX);   // three y=+16 → sim y ≈ 474（与屎同高，正对怼过来）
+    const lane = tc.lane || 'front';
+    const hype = !!tc.hype;
+
+    // 机位：镜头盯着"这一发会从哪来"，被怼的瞬间不再自由漂
+    const shake = hype ? 0 : Math.min(1, lead);
+    camera.position.set(Math.sin(time * 0.6) * 26, CENTER3 + 16, titleX);
     camLookTarget.set(Math.sin(time * 0.5) * 10, CENTER3 + 4, titleX + 1500);
+    if (lane === 'left' || lane === 'right') {
+      // 横插：镜头往反方向蹭，眼睛先被拉过去，然后屎从侧面糊过来
+      const side = lane === 'left' ? 1 : -1;
+      camera.position.x += side * 34 * shake;
+      camLookTarget.x += side * 40 * shake;
+    }
     camLook.lerp(camLookTarget, 1 - Math.exp(-6 * dt));
     camera.lookAt(camLook);
     const camX = camera.position.z;         // three z = sim x
 
     // 镜头：一开始广角很紧，越逼近越拉广；怼上后瞬间甩开再收回
-    const fovTarget = (tc.hype ? 76 : 56) + Math.min(18, lead * 5.5) + recoil * 18;
+    const fovTarget = (hype ? 76 : 56) + Math.min(18, lead * 5.5) + recoil * 18;
     camera.fov = damp(camera.fov, fovTarget, 5, dt);
     camera.updateProjectionMatrix();
     if (recoil > 0.01) {
@@ -8482,21 +8612,51 @@ function createRenderer(canvas) {
       camera.position.y += Math.cos(time * 47) * 12 * recoil;
     }
 
-    // 本体位置：越近越靠前，怼上时停在镜头前 60 单位（糊满屏）
-    const sx = camX + 430 + lead * TITLE_SPEED;   // 远处 cull 掉也无所谓：越近越大
-    titleRoot.position.set(0, -TITLE_Y, sx);
-    // 正对镜头（本体是沿 -z 拉长的一条尾巴，稍微转一点更像在俯冲）
-    titleRoot.rotation.set(Math.sin(time * 2.1) * (0.04 + lead * 0.16), 0, Math.sin(time * 1.7 + 1) * (0.05 + lead * 0.2));
-    // 冲刺时本体一路放大：远处是一坨，越近越占满画面（最后被 recoil 顶回去一点）
-    const k = (tc.hype ? 1.7 : 2.0) * (1 + Math.min(1.4, lead * 1.2)) * (1 - recoil * 0.55);
-    titleBlob.scale.setScalar(k);
+    // 本体位置：越近越靠前，怼上时停在镜头前（糊满屏）
+    const near = lane === 'front' ? 430 : lane === 'low' ? 300 : 520;
+    const sx = camX + near + lead * TITLE_SPEED;
+    let px = 0;                               // sim 坐标
+    let py = -TITLE_Y;
+    let yaw = 0;                              // 让本体前脸(+z)转向镜头
+    let roll = 0;
+    if (lane === 'left') {
+      // 从左边斜推过来：位置从画面左外侧扫向中线，本体仍朝镜头（一眼能认出是屎）
+      px = -(90 + lead * 430);
+      yaw = -0.55 - 0.35 * Math.min(1, lead);     // 略侧着，能看出"从侧面过来"
+      camera.position.x -= 18 * (1 - Math.min(1, lead));
+    } else if (lane === 'right') {
+      px = 90 + lead * 430;
+      yaw = 0.55 + 0.35 * Math.min(1, lead);
+      camera.position.x += 18 * (1 - Math.min(1, lead));
+    } else if (lane === 'low') {
+      py = -TITLE_Y + 90 + lead * 420;            // three y 下降 = sim y 变大 = 从洞底升上来
+      roll = Math.PI * 0.55;                      // 仰着脸冲上来
+      camera.position.y -= 14 * (1 - Math.min(1, lead));
+    }
+    titleRoot.position.set(tc.lane === 'left' || tc.lane === 'right' ? px : 0, py, sx);
+    const wob = Math.sin(time * 2.1) * (0.04 + lead * 0.16);
+    const wob2 = Math.sin(time * 1.7 + 1) * (0.05 + lead * 0.2);
+    if (tc.spin) {
+      titleRoot.rotation.set(wob + Math.sin(time * 3.1) * 0.5, yaw + Math.sin(time * 2.6) * 0.6, roll + wob2 + Math.sin(time * 2.2) * 0.5);
+    } else {
+      titleRoot.rotation.set(wob, yaw, roll + wob2);
+    }
+
+    // 冲刺时本体一路放大
+    const k = (hype ? 1.7 : 2.0) * (1 + Math.min(1.4, lead * 1.2)) * (1 - recoil * 0.55);
+    // 左右两发最后是"斜着糊过来"，本体小一档，别整块拍死在镜头上（体积感交给糊脸那一刻）
+    const sideK = (lane === 'left' || lane === 'right') ? 0.62 : lane === 'low' ? 1.25 : 1;
+    if (titleLump) titleLump.scale.setScalar(k * sideK);
     titleMouth.scale.set(150 * k, 150 * k, 30);
-    if (titleRoot.children[2]) titleRoot.children[2].scale.set(0.6 + Math.min(1.6, lead * 1.2), 0.6 + Math.min(1.6, lead * 1.2), 1);
-    // 眼睛：朝镜头看，越近瞪得越大
+    titleBeam.scale.set(0.6 + Math.min(1.6, lead * 1.2), 0.6 + Math.min(1.6, lead * 1.2), 1);
+    // 眼睛（长脸的形状才处理）
     for (const e of titleEyes) {
+      if (!e.visible) continue;
       e.scale.setScalar(k * (1 + recoil * 0.6));
       e.lookAt(camera.position);
-      e.position.z = 250;
+      e.position.z = 250 * k;
+      e.position.x = Math.sign(e.position.x || 1) * 88 * k;
+      e.position.y = 70 * k;
     }
     // 碎渣绕本体转
     const gp = titleGrit.geometry.attributes.position;
@@ -8521,13 +8681,13 @@ function createRenderer(canvas) {
       scene.add(titleLight);
     }
     titleLight.visible = on;
-    titleLight.position.set(0, -TITLE_Y + 210, sx + 260);
-    titleLight.intensity = (tc.hype ? 3.4 : 2.2) * (1 + Math.min(1, lead));
+    titleLight.position.set(tc.lane === 'left' || tc.lane === 'right' ? px * 0.6 : 0, py + 210, sx + 260);
+    titleLight.intensity = (hype ? 3.4 : 2.2) * (1 + Math.min(1, lead));
     titleLight.distance = 2600;
     // 标题屎在雾里会糊成一片，冲刺时把雾往后推，糊完再还原
     if (!titleFogSaved) titleFogSaved = { near: scene.fog?.near ?? 0, far: scene.fog?.far ?? 0 };
     if (scene.fog && titleFogSaved) {
-      const push = tc.hype ? 1.6 : 1.5;
+      const push = hype ? 1.6 : 1.5;
       scene.fog.near = Math.max(titleFogSaved.near, 900);
       scene.fog.far = Math.max(titleFogSaved.far, 900) * push;
     }
@@ -8712,6 +8872,7 @@ function createSplat(canvas) {
   let flashColor = null;
   let flashCount = 0;
   const films = [];            // 整屏脏膜（怼脸时糊住视线）
+  let swipe = null;            // 观众抬手抹一把（界线两侧的屎被抹开）
   const streamHits = [];
 
   function rnd(a = 0, b = 1) { return a + Math.random() * (b - a); }
@@ -8806,33 +8967,51 @@ function createSplat(canvas) {
   }
 
   /** 糊观众一脸：全屏泼，连屎带渣带蛆（power 0..1） */
-  function faceFull(power = 1) {
+  /**
+   * 糊观众一脸
+   * @param power 0.2~1.4
+   * @param strike {x,y,from}：砸点（0~1 归一化）与来路；不给就砸画面中间
+   *   每发的砸点不同 → 主要那几坨大屎的位置不同，观众"中招方式"也就不同
+   */
+  function faceFull(power = 1, strike = null) {
     const p = Math.max(0.2, Math.min(1.4, power));
-    // 怼在镜头正中间的一大坨（观众第一眼看到的就是它）
-    spawn(W * (0.42 + Math.random() * 0.16), H * (0.34 + Math.random() * 0.3), 7 + p * 5);
-    spawn(W * (0.18 + Math.random() * 0.12), H * (0.55 + Math.random() * 0.2), 4.5 + p * 3);
-    // 远景/近景交错的一圈大块
+    const cx = (strike?.x ?? 0.5) * W;
+    const cy = (strike?.y ?? 0.45) * H;
+    const from = strike?.from || 'front';
+    // 1) 砸点上最狠的一大坨 + 脚边一坨（观众第一眼看到的就是它）
+    spawn(cx + rnd(-60, 60), cy + rnd(-50, 50), 7.5 + p * 5);
+    spawn(cx + rnd(-260, 260), cy + rnd(120, 260), 4.5 + p * 3);
+    // 2) 冲向砸点的放射状溅射：从来路那一侧最密（像真的被泼到了）
+    const bias = from === 'left' ? -1 : from === 'right' ? 1 : 0;
     for (let i = 0; i < 8; i++) {
-      spawn(rnd(0.08, 0.92) * W, rnd(0.1, 0.9) * H, rnd(3.4, 6.2) * (0.7 + p * 0.5));
+      const a = Math.random() * Math.PI * 2;
+      const d = rnd(120, 520);
+      const x = cx + Math.cos(a) * d + bias * rnd(60, 260);
+      const y = cy + Math.sin(a) * d * 0.8;
+      spawn(clampW(x), clampH(y), rnd(1.6, 4.2) * (0.7 + p * 0.5));
     }
-    // 四条边各糊一条厚的（像被怼脸之后整块贴在镜头上）
+    // 3) 一圈大块（远近交错，避免整屏均匀得像贴纸）
+    for (let i = 0; i < 6; i++) spawn(rnd(0.08, 0.92) * W, rnd(0.1, 0.9) * H, rnd(3.4, 6.2) * (0.7 + p * 0.5));
+    // 4) 四条边各糊一条厚的（被怼脸之后整块贴在镜头上）
     for (let i = 0; i < 10; i++) {
       const side = i % 4;
       const x = side === 0 ? rnd(0, 0.1) * W : side === 1 ? rnd(0.9, 1) * W : rnd(0, 1) * W;
       const y = side === 2 ? rnd(0, 0.08) * H : side === 3 ? rnd(0.92, 1) * H : rnd(0, 1) * H;
       spawn(x, y, rnd(4.2, 6.6));
     }
-    // 从上往下淌的几条粗流
+    // 5) 从上往下淌的几条粗流
     for (let i = 0; i < 5; i++) spawn(rnd(0.12, 0.88) * W, rnd(-70, 30), rnd(3.4, 5.2));
-    // 散落的小溅点（画面别太空）
+    // 6) 散落的小溅点
     for (let i = 0; i < 12; i++) spawn(rnd(0.03, 0.97) * W, rnd(0.03, 0.97) * H, rnd(0.8, 1.8));
-    // 整屏一层"被糊住"的脏膜：怼脸那下不是闪光，是视线被挡住了（2.2 秒化开）
+    // 7) 整屏一层"被糊住"的脏膜：怼脸那下不是闪光，是视线被挡住了（2.2 秒化开）
     films.length = 0;
-    films.push({ t: 0, life: 2.2, a: 0.62 * Math.min(1, p + 0.2), seed: Math.random() * 997 });
+    films.push({ t: 0, life: 2.2, a: 0.62 * Math.min(1, p + 0.2), seed: Math.random() * 997, cx: cx / W, cy: cy / H });
     flash = 1; flashCount++;
     flashColor = 'rgba(96,72,20,';
     dirty = true;
   }
+  const clampW = (v) => (v < 0 ? 0 : v > W ? W : v);
+  const clampH = (v) => (v < 0 ? 0 : v > H ? H : v);
 
   function event(ev, game) {
     if (!ev || !game) return;
@@ -8900,12 +9079,17 @@ function createSplat(canvas) {
       while (films.length && films[0].t > films[0].life) films.shift();
       dirty = true;
     }
+    if (swipe) {
+      swipe.t += dt;
+      if (swipe.t > swipe.life) swipe = null;
+      dirty = true;
+    }
     sprayHeat = Math.max(0, sprayHeat - dt * 0.6);
     if (flash > 0) { flash = Math.max(0, flash - dt * 8); dirty = true; }
     const player = game?.player;
     const spraying = !!player?.spraying;
 
-    if (splats.length === 0 && !spraying && !streamHits.length && !films.length) {
+    if (splats.length === 0 && !spraying && !streamHits.length && !films.length && !swipe) {
       if (dirty) { ctx.clearRect(0, 0, W, H); dirty = false; }
       return;
     }
@@ -8915,6 +9099,7 @@ function createSplat(canvas) {
     ctx.clearRect(0, 0, W, H);
     // 先铺脏膜（在屎块下面）：整屏泛黄褐 + 一抹抹擦不干净的手印
     for (const f of films) drawFilm(ctx, f);
+    if (swipe) drawSwipe(ctx, swipe);
     if (flash > 0) drawFlash(ctx, flash, flashHue, flashColor);
     if (streamHits.length) drawStream(ctx);
     if (!lowQuality) drawLensDirt(ctx, spraying, player, dt);
@@ -9131,7 +9316,8 @@ function createSplat(canvas) {
     const a = f.a * Math.pow(1 - k, 1.6);
     if (a <= 0.002) return;
     c.save();
-    const g = c.createRadialGradient(W * 0.46, H * 0.44, H * 0.05, W * 0.5, H * 0.5, H * 0.92);
+    const fx = (f.cx ?? 0.5) * W, fy = (f.cy ?? 0.5) * H;
+    const g = c.createRadialGradient(fx, fy, H * 0.05, fx, fy, H * 0.95);
     g.addColorStop(0, `rgba(52,42,14,${(a * 0.55).toFixed(3)})`);
     g.addColorStop(0.55, `rgba(38,30,10,${(a * 0.8).toFixed(3)})`);
     g.addColorStop(1, `rgba(14,10,4,${(a * 1.0).toFixed(3)})`);
@@ -9149,6 +9335,46 @@ function createSplat(canvas) {
       c.moveTo(-40, y0);
       c.bezierCurveTo(W * 0.3, y0 + 60 * Math.sin(f.seed + i), W * 0.7, y0 - 50, W + 40, y0 + 30);
       c.stroke();
+    }
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
+  /** 观众抬手抹一把：一条湿亮的"擦过"痕，从现在往下抹到屏幕底边 */
+  function wipe(x0, y0, x1 = x0 + 60, y1 = y0 + 420) {
+    swipe = { x0, y0, x1, y1, t: 0, life: 0.9, seed: Math.random() * 99 };
+    dirty = true;
+  }
+
+  function drawSwipe(c, sw) {
+    const k = clamp01(sw.t / sw.life);
+    const a = (1 - k) * 0.9;
+    if (a <= 0.01) return;
+    c.save();
+    c.globalCompositeOperation = 'source-over';
+    // 擦过的地方"擦掉"一点：用稍浅的湿光覆盖（不是真擦干净，是把屎抹开了）
+    c.globalAlpha = a * 0.55;
+    const g = c.createLinearGradient(sw.x0, sw.y0, sw.x1, sw.y1);
+    g.addColorStop(0, 'rgba(190,176,120,0.25)');
+    g.addColorStop(0.4, 'rgba(150,136,80,0.5)');
+    g.addColorStop(1, 'rgba(60,50,20,0.15)');
+    c.strokeStyle = g;
+    c.lineCap = 'round';
+    c.lineWidth = 70;
+    c.beginPath();
+    c.moveTo(sw.x0, sw.y0);
+    c.bezierCurveTo(sw.x0 + 40, sw.y0 + (sw.y1 - sw.y0) * 0.4, sw.x1 - 30, sw.y0 + (sw.y1 - sw.y0) * 0.7, sw.x1, sw.y1);
+    c.stroke();
+    // 抹开的碎渣沿痕分布
+    c.fillStyle = 'rgba(40,32,12,0.75)';
+    for (let i = 0; i < 18; i++) {
+      const q = (i / 18) * (0.4 + k * 0.6);
+      const x = sw.x0 + (sw.x1 - sw.x0) * q + Math.sin(i * 3 + sw.seed) * 40;
+      const y = sw.y0 + (sw.y1 - sw.y0) * q;
+      c.globalAlpha = a * 0.6;
+      c.beginPath();
+      c.arc(x, y, 3 + (i % 4) * 3, 0, Math.PI * 2);
+      c.fill();
     }
     c.globalAlpha = 1;
     c.restore();
@@ -9265,9 +9491,10 @@ function createSplat(canvas) {
     event,
     faceFull,
     stream,
+    wipe,
     get streaming() { return streamHits.length; },
     update,
-    reset() { splats = []; films.length = 0; sprayHeat = 0; flash = 0; streamHits.length = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
+    reset() { splats = []; films.length = 0; swipe = null; sprayHeat = 0; flash = 0; streamHits.length = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
     clear() { this.reset(); },
     setQuality(q) { lowQuality = q === 'low'; },
     get count() { return splats.length; },
@@ -10157,6 +10384,23 @@ function createAudio() {
   }
 
   /**
+   * 左右声像总线（标题页那些"从左边/右边窜过来"的音用）。
+   * 浏览器不支持 StereoPanner 时返回 null，调用方退回 heavyDest()。
+   */
+  const panBuses = {};
+  function panDest(side) {
+    if (!ctx || !ctx.createStereoPanner) return null;
+    if (panBuses[side]) return panBuses[side];
+    const g = ctx.createGain();
+    const pn = ctx.createStereoPanner();
+    pn.pan.value = side * 0.9;
+    g.connect(pn);
+    pn.connect(heavyDest());
+    panBuses[side] = g;
+    return g;
+  }
+
+  /**
    * 低频冲击（爆炸/受击/喷射起爆的「脚感」）。
    * sine 指数下潜 + 可选轻失真副本（tanh），失真副本让它在小音量下也有颗粒感。
    */
@@ -10807,12 +11051,21 @@ function createAudio() {
     subBoom(t, heavyDest(), 46, 30, dur, 0.08, 1.0);
   }
 
-  /** 标题页：窜稀扑面 —— 低频爆 + 呼啸 + 湿漉漉的溅射 */
+  /** 标题页：窜稀扑面 —— 低频爆 + 呼啸 + 湿漉漉的溅射；按来路换音像（左/右/下/正面） */
   function titleBlastSfx(ev, t) {
     const p = clamp(Number(ev && ev.power) || 1, 0, 1.6);
-    subBoom(t, heavyDest(), 140, 28, 0.75, 0.3 * p, 2.0);
-    noise(t, sfxBus, 0.9, { type: 'bandpass', freq: 2600, freqTo: 320, q: 0.7, peak: 0.26 * p, attack: 0.004, release: 0.8 });
-    noise(t + 0.18, sfxBus, 0.5, { type: 'lowpass', freq: 900, freqTo: 180, q: 1.4, peak: 0.14 * p, attack: 0.01, release: 0.45 });
+    const lane = ev && ev.lane;
+    // 来路 → 声像（-1 左 … 1 右）与音高（从下面来更闷，从正面来更响）
+    const dest = (lane === 'left' ? panDest(-1) : lane === 'right' ? panDest(1) : null) || heavyDest();
+    const low = lane === 'below' ? 0.75 : 1;
+    const hiss = lane === 'below' ? 0.6 : 1;
+    subBoom(t, dest, 140 * low, 26, 0.8, 0.3 * p, 2.0);
+    noise(t, sfxBus, 0.95, { type: 'bandpass', freq: 2600 * hiss, freqTo: 320, q: 0.7, peak: 0.26 * p, attack: 0.004, release: 0.8 });
+    noise(t + 0.18, sfxBus, 0.55, { type: 'lowpass', freq: 900, freqTo: 180, q: 1.4, peak: 0.14 * p, attack: 0.01, release: 0.45 });
+    // 横向来的那一发：先有一声"唰"（穿过隧道）
+    if (lane === 'left' || lane === 'right') {
+      noise(t - 0.12, sfxBus, 0.3, { type: 'highpass', freq: 3800, q: 0.6, peak: 0.08 * p, attack: 0.2, release: 0.1 });
+    }
   }
 
   function playEvent(ev) {
@@ -13066,29 +13319,87 @@ __mods["titleAttract"] = function (__exp, __req) {
 // titleAttract.js —— 标题页开场演出（编排层）
 // 一进游戏就炸：镜头怼在隧道里，远处一口探井「噗」地窜出一泡大屎，
 // 一路喷着粪直冲镜头 —— 怼满屏 —— 屏幕糊烂、标题砸下来。
-// 之后每 8 秒来一发（后台时暂停，不白烧 CPU）。
+// 之后停在标题页就一直来一发，而且**每一发都不重样**：
+//   从哪来（正面 / 左墙 / 右墙 / 洞底） × 长什么样（五串 / 一坨 / 大蛋 / 螺旋 / 刚窜出来）
+//   × 新鲜度（黄绿新屎 ~ 深褐老屎） × 台词（随机不重复，先抽完一轮再洗牌）
 //
 // 分工：
 //   main.js          每帧调 update()，把 game.titleCharge = s.charge 交给渲染层（3D）
-//   ui.js            读 s.phase 驱动 DOM（警报、字幕、标题炸裂）+ 接收分段里的「喷一脸」脚本
-//   render3d.js      读 game.titleCharge 画 3D 冲刺
-//   splat.js         屏幕脏污（全屏糊）
-// 本模块不 import 任何游戏模块，纯状态机 + 回调，方便无浏览器测试（test/smoke.mjs）。
+//   ui.js            吃脚本事件（警报/台词/糊脸/砸标题/菜单）+ 读 strike 决定"砸在哪"
+//   render3d.js      读 game.titleCharge 画 3D 冲刺（含 lane / form / color / spin）
+//   splat.js         屏幕脏污（整屏泼屎、脏膜、擦板）
+// 本模块不 import 任何游戏模块，纯状态机 + 随机源可注入，方便无浏览器测试（test/smoke.mjs）。
 // ============================================================================
 
-/** 开场脚本（只描述时机和台词；砸屏/闪白由 ui 落地，3D 由渲染层读 charge） */
-const ATTRACT_BEATS = [
-  { t: -2.55, kind: 'caption', text: '下水道 · 凌晨三点' },
+/** 四路来车：ops 是这一发"会从哪冒出来"的说明，3D 与 UI 都读它 */
+const TRAJECTORIES = [
+  { id: 'front', label: '从正前方怼过来', ops: '井口 · 正面' },
+  { id: 'left', label: '从左墙横插过来', ops: '左墙裂缝' },
+  { id: 'right', label: '从右墙横插过来', ops: '右墙管道' },
+  { id: 'low', label: '从洞底升上来', ops: '地面盖板' },
+];
+
+/** 五种形状（3D 渲染层按这些 id 换几何） */
+const FORMS = [
+  { id: 'coil', label: '一长串' },
+  { id: 'lump', label: '一坨' },
+  { id: 'egg', label: '大蛋' },
+  { id: 'swirl', label: '螺旋' },
+  { id: 'load', label: '刚窜出来' },
+];
+
+/** 台词库：冲刺前的铺垫 / 糊脸时的一声 / 事后补刀（随机抽取，一轮内不重复） */
+const LINES = {
+  open: [
+    '下水道 · 凌晨三点',
+    '它在井里酝酿很久了',
+    '整个管道都在抖',
+    '味道先到了',
+    '这一刻，它等了很多年',
+    '有人在楼上冲了杯奶茶',
+    '凌晨三点的下水道，最热闹',
+  ],
+  warn: [
+    '井盖在动……',
+    '有人在憋大招',
+    '有股味道不对',
+    '下面有动静',
+    '管道压力飙升',
+    '是谁？是谁在用力？',
+  ],
+  shout: [
+    '有人要窜稀了！',
+    '它憋不住了！',
+    '来了来了来了！',
+    '快躲开！',
+    '来了个大的！',
+    '让开！让开！',
+  ],
+  bang: [
+    '砰！！！',
+    '嘭！！！',
+    '噗！！！',
+    '啵！！！',
+    '哒咣！！！',
+  ],
+};
+
+/** 开场第一次的固定脚本（时机）；之后每一发按同一套时机，只换内容 */
+const BEAT_TIMES = [
+  { t: -2.55, slot: 'open' },
   { t: -2.25, kind: 'warn' },
-  { t: -1.75, kind: 'caption', text: '井盖在动……' },
-  { t: -0.85, kind: 'caption', text: '有人要窜稀了！' },
+  { t: -1.75, slot: 'warn' },
+  { t: -0.85, slot: 'shout' },
   { t: 0.00, kind: 'impact' },      // 糊脸：全屏脏污 + 震屏 + 冲击音 + 标题砸下来
-  { t: 0.05, kind: 'caption', text: '砰！！！' },
+  { t: 0.05, slot: 'bang' },
   { t: 0.14, kind: 'slam' },
   { t: 0.72, kind: 'menu' },        // 菜单浮出
   { t: 1.25, kind: 'second' },      // 第二发：再糊观众一脸
   { t: 2.05, kind: 'second' },      // 第三发：不服？再来
 ];
+
+/** 兼容旧名字（README / 旧测试里写过 ATTRACT_BEATS） */
+const ATTRACT_BEATS = BEAT_TIMES;
 
 function createTitleAttract({ rand = Math.random } = {}) {
   const s = {
@@ -13098,6 +13409,7 @@ function createTitleAttract({ rand = Math.random } = {}) {
     counts: { charge: 0, hit: 0, slam: 0, impact: 0, second: 0, caption: 0 },
     hypeAt: null,           // 最近一次高潮时的 s.t（测试用）
     hypeDur: 6,             // 本发高潮持续多久（下一次冲刺接上）
+    strike: null,           // 这一发砸在屏幕的哪里（ui 用它决定整屏屎/污渍往哪泼）
   };
 
   let mode = 'full';        // full | loop（停在标题页就一直循环）
@@ -13109,6 +13421,43 @@ function createTitleAttract({ rand = Math.random } = {}) {
   let hitThisTick = false;  // 本帧是否刚好怼上
   let pausedClock = false;  // 调试/截图用：冻结时间（事件仍会按已排的时间点吐）
 
+  let shot = null;          // 本发的内容：{lane, form, color, spin, lines, strike}
+  let shotIndex = 0;
+  const lastShot = {};      // 上一次用过的 lane/form，保证连续两发至少有一处不同
+  const bags = {};          // 每条台词池的洗牌牌堆（抽完一整轮才重新洗）
+
+  /* ------------------------------ 随机工具 ------------------------------ */
+  const pick = (arr) => arr[Math.floor(rand() * arr.length) % arr.length];
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      const t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  /** 洗牌抽牌：一轮里不会出现同一句 */
+  function draw(key, pool) {
+    if (!bags[key] || !bags[key].length) bags[key] = shuffle(pool);
+    return bags[key].pop();
+  }
+  /** 保证和上一次不一样（lane/form 两个维度里至少换一个） */
+  function pickDifferent(list, key) {
+    let v = pick(list);
+    if (list.length > 1 && v.id === lastShot[key]) v = list[(list.indexOf(v) + 1) % list.length];
+    lastShot[key] = v.id;
+    return v;
+  }
+
+  /** 这一发砸在屏幕哪：横插从左/右墙冲向画面中部，正面/底面砸在随机偏一点的位置 */
+  function makeStrike(lane) {
+    const r = rand;
+    if (lane === 'left') return { x: 0.72 + r() * 0.16, y: 0.32 + r() * 0.34, from: 'left' };
+    if (lane === 'right') return { x: 0.12 + r() * 0.16, y: 0.32 + r() * 0.34, from: 'right' };
+    if (lane === 'low') return { x: 0.34 + r() * 0.32, y: 0.18 + r() * 0.16, from: 'below' };
+    return { x: 0.36 + r() * 0.28, y: 0.28 + r() * 0.26, from: 'front' };
+  }
+
   /* ------------------------------ 节奏 ------------------------------ */
   /** 下一发：提前量 len 秒后怼脸，其中 0..end 秒是"高速冲刺"段（体积暴涨） */
   function nextProb() {
@@ -13119,20 +13468,61 @@ function createTitleAttract({ rand = Math.random } = {}) {
     return { len: 1.2, end: 0.4, hype: 1.6 };                      // 快怼
   }
 
+  /** 抽这一发的内容（来路 / 形状 / 新鲜度 / 台词 / 砸点） */
+  function rollShot() {
+    shotIndex++;
+    const lane = pickDifferent(TRAJECTORIES, 'lane');
+    const form = pickDifferent(FORMS, 'form');
+    shot = {
+      n: shotIndex,
+      lane: lane.id,
+      laneLabel: lane.label,
+      ops: lane.ops,
+      form: form.id,
+      formLabel: form.label,
+      color: rand(),                   // 新鲜度
+      spin: rand() < 0.28,             // 偶尔一路乱转
+      strike: makeStrike(lane.id),
+      lines: {
+        open: draw('open', LINES.open),
+        warn: draw('warn', LINES.warn),
+        shout: draw('shout', LINES.shout),
+        bang: draw('bang', LINES.bang),
+      },
+    };
+    s.strike = shot.strike;
+  }
+
+  /** 这一发渲染层需要的参数（每帧写进 game.titleCharge） */
+  function chargeState(custom) {
+    return {
+      on: true, t: s.t, recoil: 0, hype: false,
+      n: shot?.n ?? 0,
+      lane: shot?.lane ?? 'front',
+      form: shot?.form ?? 'coil',
+      color: shot?.color ?? 0.3,
+      spin: !!shot?.spin,
+      strike: shot?.strike ?? null,
+      ...custom,
+    };
+  }
+
   /**
    * @param toHit 距离糊脸还剩多少秒（0 = 本帧就怼上）
-   * @param opts.count 是否计入冲刺/糊脸次数（begin/beginHit 手工开场时由调用方统计）
+   * @param opts.count 是否计入冲刺/糊脸次数
+   * @param opts.keepShot 是否沿用当前这一发（seek 用）
    */
   function reset(toHit = 0, opts = {}) {
     const count = opts.count !== false;
     events.length = 0;
     beatIndex = 0;
+    if (!opts.keepShot || !shot) rollShot();
     s.phase = 'charge';
     s.t = toHit;
-    s.charge = { on: true, t: s.t, recoil: 0, hype: false };
+    s.charge = chargeState();
     if (count) s.counts.charge++;
     if (toHit === 0 && opts.events !== false) {
-      events.push({ type: 'impact' }, { type: 'slam' }, { type: 'menu' });
+      events.push({ kind: 'impact' }, { kind: 'slam' }, { kind: 'menu' });
       if (count) s.counts.impact++;
     }
   }
@@ -13155,7 +13545,10 @@ function createTitleAttract({ rand = Math.random } = {}) {
   /* ------------------------------ 对外 ------------------------------ */
   const api = {
     state: s,
-    beats: ATTRACT_BEATS,
+    beats: BEAT_TIMES,
+
+    /** 这一发的内容（测试/UI 用；不含内部随机源） */
+    get shot() { return shot; },
 
     /** 是否循环（停在标题页 = true；玩家点了开始 = false） */
     setLoop(v) { mode = v ? 'loop' : 'full'; },
@@ -13171,11 +13564,12 @@ function createTitleAttract({ rand = Math.random } = {}) {
       nextHypeDur = 3.0;
       if (reduce) {
         // 系统要求减少动态：不冲镜，直接高潮（标题已就位）
+        if (!shot) rollShot();
         s.phase = 'hype';
         s.charge = { on: false, t: 0, recoil: 0, hype: false };
         s.hypeAt = 0;
-        beatIndex = ATTRACT_BEATS.length;
-        events = [{ type: 'impact' }, { type: 'slam' }, { type: 'menu' }];
+        beatIndex = BEAT_TIMES.length;
+        events = [{ kind: 'impact' }, { kind: 'slam' }, { kind: 'menu' }];
         return;
       }
       if (replay) {
@@ -13184,7 +13578,7 @@ function createTitleAttract({ rand = Math.random } = {}) {
         reset(0, { events: false });
         s.phase = 'hit';
         s.charge = { on: false, t: 0, recoil: 0, hype: false };
-        events = [{ type: 'impact' }, { type: 'slam' }, { type: 'menu' }];
+        events = [{ kind: 'impact' }, { kind: 'slam' }, { kind: 'menu' }];
         return;
       }
       reset(-1.9, { events: false });   // 开场：镜头里先没有脏东西，等冲刺再喷（1.9 秒后糊脸）
@@ -13201,7 +13595,7 @@ function createTitleAttract({ rand = Math.random } = {}) {
     dismiss() {
       mode = 'full';
       endHype();
-      beatIndex = ATTRACT_BEATS.length;   // 本发剩下的脚本（补喷/菜单）全部作废
+      beatIndex = BEAT_TIMES.length;   // 本发剩下的脚本（补喷/菜单）全部作废
       events.length = 0;
     },
 
@@ -13213,16 +13607,24 @@ function createTitleAttract({ rand = Math.random } = {}) {
       return s.t;
     },
 
+    /** 立刻换一种来路/形状（调试：`__dsh.titleNext()` 看下一发张什么样） */
+    next() {
+      mode = 'loop';
+      intro = false;
+      advance();
+      return shot;
+    },
+
     /**
      * 调试/截图：把时间定在某个位置（负 = 冲刺中，0 = 糊脸那一瞬）。
-     * 只调节点不触发副作用——下一次 update 会把到点的脚本一次性吐出来。
+     * keep=true 时沿用当前这一发（不想换形状就用它）。
      */
-    seek(t, { pause = false } = {}) {
+    seek(t, { pause = false, keep = false } = {}) {
       mode = 'loop';
       intro = false;
       pausedClock = !!pause;
-      reset(t, { events: t >= 0 });
-      if (t >= 0) { beatIndex = 0; reset(t, { events: false }); }
+      reset(t, { events: t >= 0, keepShot: keep });
+      if (t >= 0) { beatIndex = 0; reset(t, { events: false, keepShot: true }); }
       return s.t;
     },
     setPausedClock(v) { pausedClock = !!v; },
@@ -13246,29 +13648,30 @@ function createTitleAttract({ rand = Math.random } = {}) {
       if (!pausedClock) s.t += dt;
 
       if (s.phase === 'charge') {
-        s.charge = { on: true, t: s.t, recoil: 0, hype: false };
+        s.charge = chargeState();
         if (s.t >= 0) {
           s.phase = 'hit';
-          s.charge = { on: true, t: s.t, recoil: 1, hype: false };
+          s.charge = chargeState({ t: s.t, recoil: 1 });
           hitThisTick = true;
           s.counts.hit++;
         }
       } else if (s.phase === 'hit') {
         // 怼上后 0.25 秒：镜头后撤、屎缩回去
         const rec = Math.max(0, 1 - s.t / 0.25);
-        s.charge = { on: true, t: s.t, recoil: rec, hype: false };
+        s.charge = chargeState({ t: s.t, recoil: rec });
         if (s.t > 0.3) endHype();
       }
 
-      // 脚本推进：到点就抛事件
-      while (beatIndex < ATTRACT_BEATS.length && s.t >= ATTRACT_BEATS[beatIndex].t) {
-        const b = ATTRACT_BEATS[beatIndex++];
-        s.counts[b.kind] = (s.counts[b.kind] || 0) + 1;
-        events.push(b);
+      // 脚本推进：到点就抛事件（台词按本发抽到的来）
+      while (beatIndex < BEAT_TIMES.length && s.t >= BEAT_TIMES[beatIndex].t) {
+        const b = BEAT_TIMES[beatIndex++];
+        const ev = b.kind ? { kind: b.kind } : { kind: 'caption', text: shot?.lines?.[b.slot] ?? '' };
+        s.counts[ev.kind] = (s.counts[ev.kind] || 0) + 1;
+        events.push(ev);
       }
 
-      // 循环：脚本播完 → 等 1.15 秒 → 下一发
-      if (mode === 'loop' && s.phase === 'hype' && beatIndex >= ATTRACT_BEATS.length && s.t - s.hypeAt > scriptWait) {
+      // 循环：脚本播完 → 等一会儿 → 下一发（换内容）
+      if (mode === 'loop' && s.phase === 'hype' && beatIndex >= BEAT_TIMES.length && s.t - s.hypeAt > scriptWait) {
         advance();
       }
       const out = events;
@@ -13279,6 +13682,10 @@ function createTitleAttract({ rand = Math.random } = {}) {
 
   return api;
 }
+  __exp.TRAJECTORIES = TRAJECTORIES;
+  __exp.FORMS = FORMS;
+  __exp.LINES = LINES;
+  __exp.BEAT_TIMES = BEAT_TIMES;
   __exp.ATTRACT_BEATS = ATTRACT_BEATS;
   __exp.createTitleAttract = createTitleAttract;
 };
@@ -13370,6 +13777,8 @@ function createUI(root, handlers = {}, opts = {}) {
   const audio = opts.audio || null;
   let titleRef = null;       // 标题页 DOM 句柄（每次 showTitle 重建）
   let captionTimer = 0;
+  let markTimer = 0;
+  let lastMark = null;       // 上一发的来路/形状（菜单上写"这一发：从哪来 · 什么样"）
 
   const call = (name, ...args) => {
     const fn = handlers[name];
@@ -13385,6 +13794,7 @@ function createUI(root, handlers = {}, opts = {}) {
     hud = null;
     bootRef = null;
     titleRef = null;
+    clearTimeout(markTimer);
     helpOpen = false;
     root.classList.remove('is-playing');
     if (nextMode === 'play') root.classList.add('is-playing');
@@ -13489,6 +13899,8 @@ function createUI(root, handlers = {}, opts = {}) {
           <div class="title-tagline">吃得越多，喷得越炸，也越沉。</div>
         </div>
         <div class="title-caption" aria-live="polite"></div>
+        <div class="title-mark mono" aria-hidden="true"></div>
+        <button class="clickable title-wipe" type="button" title="糊成这样了？点我擦一下"><span>✋</span>擦一把</button>
         <div class="title-menu"></div>
         <div class="title-side">
           <div class="side-label mono">CAMPAIGN · 三关</div>
@@ -13522,6 +13934,8 @@ function createUI(root, handlers = {}, opts = {}) {
     // ---- 开场演出所需的 DOM 句柄（每次重进标题页都重绑） ----
     titleRef = {
       screen,
+      mark: screen.querySelector('.title-mark'),
+      wipeBtn: screen.querySelector('.title-wipe'),
       hero: screen.querySelector('.title-hero'),
       warn: screen.querySelector('.title-warn'),
       caption: screen.querySelector('.title-caption'),
@@ -13564,6 +13978,7 @@ function createUI(root, handlers = {}, opts = {}) {
     if (!replay && !reduce) menu.style.pointerEvents = 'none';
     else screen.classList.add('is-slammed', 'is-menu');
 
+    titleRef.wipeBtn?.addEventListener('click', () => wipeFace());
     screen.querySelector('.help-close')?.addEventListener('click', () => {
       helpOpen = false;
       screen.classList.remove('help-open');
@@ -13571,19 +13986,40 @@ function createUI(root, handlers = {}, opts = {}) {
   }
 
   /* ---------------- 开场演出：脚本落地（被 main 每帧 update 驱动） ---------------- */
+  /** 这一发砸在屏幕的哪儿（titleAttract 每发给的 strike，0~1 归一化坐标） */
+  function titleStrike() {
+    const st = attract?.state?.strike;
+    if (!st) return { x: 0.5, y: 0.42, from: 'front' };
+    return st;
+  }
+
+  /** 按来路把"一股屎"从对应屏幕边冲向砸点 */
+  function streamFor(strike) {
+    const tx = strike.x * 1600;
+    const ty = strike.y * 900;
+    if (!splat?.stream) return;
+    if (strike.from === 'left') splat.stream(-80, ty + 120, tx, ty, 1.4);
+    else if (strike.from === 'right') splat.stream(1680, ty + 120, tx, ty, 1.4);
+    else if (strike.from === 'below') splat.stream(tx + 120, 980, tx, ty, 1.6);
+    else splat.stream(800, 470, tx, ty, 1.4);
+  }
+
   function playTitleEvent(b) {
     const r = titleRef;
     if (!r) return;
+    const strike = titleStrike();
+    r.warn.style.setProperty('--sx', `${(strike.x * 100).toFixed(1)}%`);
+    r.warn.style.setProperty('--sy', `${(strike.y * 100).toFixed(1)}%`);
     switch (b.kind) {
       case 'warn': {
         r.screen.classList.add('is-charging');
         break;
       }
       case 'impact': {
-        // 糊脸：全屏脏污 + 冲击闪 + 震屏 + 警报条炸开
-        // 先朝镜头正中间喷一股（0.3 秒穿过画面），再整屏泼开
-        splat?.stream?.(800, 470, 760, 430, 1.4);
-        splat?.faceFull?.(1);
+        // 糊脸：一股屎从来路冲向砸点 → 整屏泼开
+        streamFor(strike);
+        splat?.faceFull?.(1, strike);
+        audio?.playEvent?.({ type: 'titleBlast', power: 1, lane: strike.from });
         r.warn.classList.remove('hit');
         void r.warn.offsetWidth;
         r.warn.classList.add('hit');
@@ -13604,11 +14040,13 @@ function createUI(root, handlers = {}, opts = {}) {
         break;
       }
       case 'second': {
-        // 第二发：直接糊观众一脸（这次没喷到屏幕，喷到了你）
-        splat?.faceFull?.(0.85);
+        // 补喷：直接糊观众一脸（这次没喷到屏幕，喷到了你），砸点也是随机的
+        splat?.faceFull?.(0.85, strike);
+        audio?.playEvent?.({ type: 'titleBlast', power: 0.7, lane: strike.from });
         r.screen.classList.remove('is-second');
         void r.screen.offsetWidth;
         r.screen.classList.add('is-second');
+        markShot();
         break;
       }
       case 'caption': {
@@ -13619,11 +14057,41 @@ function createUI(root, handlers = {}, opts = {}) {
     }
   }
 
+  /** 屏幕上角写清"这一发"：从哪来 · 什么样 · 几发 */
+  function markShot() {
+    const r = titleRef;
+    const sh = attract?.shot;
+    if (!r || !sh) return;
+    const phase = attract.state.phase;
+    if (phase !== 'hit' && phase !== 'hype') return;   // 冲刺中先不剧透，糊完才挂牌
+    const laneName = sh.laneLabel ?? '';
+    r.mark.textContent = `#${String(sh.n).padStart(2, '0')} · ${laneName} · ${sh.formLabel ?? ''}`;
+    r.mark.classList.add('show');
+    r.wipeBtn.classList.add('show');
+    clearTimeout(markTimer);
+    markTimer = setTimeout(() => {
+      r.mark?.classList.remove('show');
+      r.wipeBtn?.classList.remove('show');
+    }, 4200);
+    lastMark = sh;
+  }
+
+  /** 糊成这样了？点一下，抬手抹一把（屎被抹开，露出一点视线） */
+  function wipeFace() {
+    if (!splat?.wipe) return;
+    const st = attract?.state?.strike || { x: 0.5, y: 0.45 };
+    splat.wipe(st.x * 1600 + 40, st.y * 900 - 40);
+    splat.faceFull?.(0.25, st);        // 抹的时候又多了一点
+    titleRef?.wipeBtn?.classList.remove('show');
+    titleRef?.mark?.classList.remove('show');
+  }
+
   function showCaption(text) {
     const r = titleRef;
     if (!r) return;
     r.caption.textContent = text;
-    r.caption.classList.toggle('top', /井盖|窜稀|^\.\.\./.test(text) || (attract && attract.state.charge?.on && attract.state.charge.t < 0));
+    // 冲刺阶段（还没糊脸）的台词放顶部，别挡着扑过来的那泡
+    r.caption.classList.toggle('top', !!(attract && attract.state.charge?.on && attract.state.charge.t < 0));
     r.caption.classList.remove('show');
     // 强制重排以重播动画
     void r.caption.offsetWidth;
@@ -13644,10 +14112,12 @@ function createUI(root, handlers = {}, opts = {}) {
     if (evs.length) {
       for (const b of evs) playTitleEvent(b);
       // 音效挂在这里一起发
-      if (evs.some((b) => b.kind === 'impact')) audio?.playEvent?.({ type: 'titleBlast', power: 1 });
-      if (evs.some((b) => b.kind === 'second')) audio?.playEvent?.({ type: 'titleBlast', power: 0.7 });
+      // 冲击音在 playTitleEvent 里按"来路"发（左/右/下/正面音像不同），这里只处理低鸣
       if (evs.some((b) => b.kind === 'warn')) audio?.playEvent?.({ type: 'titleRumble', dur: 1.3 });
     }
+    // 调试 seek / 换发之后，标记要跟着当前这一发（不靠事件也能对上）
+    const cur = attract.shot;
+    if (cur && (!lastMark || lastMark.n !== cur.n)) markShot();
     // 冲刺阶段：标题先被压扁/悬着，等着糊脸
     const c = attract.state.charge;
     if (c?.on && c.t < 0) titleRef.screen.classList.add('is-charging');
@@ -15636,6 +16106,7 @@ function createUI(root, handlers = {}, opts = {}) {
     update, handleEvent, toast, setMuted, setHUDVisible,
     /** 演出编排实例（main 持有同一份；测试/调试用） */
     get attract() { return attract; },
+    get lastTitleMark() { return lastMark; },
     setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };
 }

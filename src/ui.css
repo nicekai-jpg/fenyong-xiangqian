@@ -613,6 +613,49 @@
   100% { transform: none; }
 }
 
+/* ---- 这一发从哪来 / 什么样（右上标记）+ 擦一把 ---- */
+.title-mark {
+  position: absolute;
+  right: calc(var(--u) * 74);
+  top: calc(var(--u) * 260);
+  z-index: 6;
+  padding: calc(var(--u) * 5) calc(var(--u) * 12);
+  border: 1px solid rgba(255, 215, 106, .4);
+  background: rgba(10, 8, 4, .72);
+  font-size: calc(var(--u) * 12);
+  letter-spacing: .1em;
+  color: rgba(255, 215, 106, .92);
+  opacity: 0;
+  transform: translateX(calc(var(--u) * 12));
+  transition: opacity .2s ease, transform .2s ease;
+}
+.title-mark.show { opacity: 1; transform: none; }
+.title-wipe {
+  position: absolute;
+  left: calc(var(--u) * 600);
+  bottom: calc(var(--u) * 26);
+  z-index: 9;
+  padding: calc(var(--u) * 7) calc(var(--u) * 16);
+  border: 1px solid rgba(255, 215, 106, .5);
+  background: rgba(18, 12, 4, .82);
+  color: var(--gold, #ffd76a);
+  font-size: calc(var(--u) * 14);
+  letter-spacing: .08em;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s ease;
+}
+.title-wipe.show { opacity: 1; pointer-events: auto; }
+.title-wipe::before {
+  /* 来路指示：一小片方向光，从「这一发从哪来」那一侧亮起 */
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at var(--sx, 50%) var(--sy, 40%), rgba(255, 215, 106, .22), transparent 60%);
+  pointer-events: none;
+}
+
 /* 操作说明弹层 */
 .help-card {
   position: absolute;

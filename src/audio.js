@@ -872,6 +872,23 @@ export function createAudio() {
   }
 
   /**
+   * 左右声像总线（标题页那些"从左边/右边窜过来"的音用）。
+   * 浏览器不支持 StereoPanner 时返回 null，调用方退回 heavyDest()。
+   */
+  const panBuses = {};
+  function panDest(side) {
+    if (!ctx || !ctx.createStereoPanner) return null;
+    if (panBuses[side]) return panBuses[side];
+    const g = ctx.createGain();
+    const pn = ctx.createStereoPanner();
+    pn.pan.value = side * 0.9;
+    g.connect(pn);
+    pn.connect(heavyDest());
+    panBuses[side] = g;
+    return g;
+  }
+
+  /**
    * 低频冲击（爆炸/受击/喷射起爆的「脚感」）。
    * sine 指数下潜 + 可选轻失真副本（tanh），失真副本让它在小音量下也有颗粒感。
    */
@@ -1522,12 +1539,21 @@ export function createAudio() {
     subBoom(t, heavyDest(), 46, 30, dur, 0.08, 1.0);
   }
 
-  /** 标题页：窜稀扑面 —— 低频爆 + 呼啸 + 湿漉漉的溅射 */
+  /** 标题页：窜稀扑面 —— 低频爆 + 呼啸 + 湿漉漉的溅射；按来路换音像（左/右/下/正面） */
   function titleBlastSfx(ev, t) {
     const p = clamp(Number(ev && ev.power) || 1, 0, 1.6);
-    subBoom(t, heavyDest(), 140, 28, 0.75, 0.3 * p, 2.0);
-    noise(t, sfxBus, 0.9, { type: 'bandpass', freq: 2600, freqTo: 320, q: 0.7, peak: 0.26 * p, attack: 0.004, release: 0.8 });
-    noise(t + 0.18, sfxBus, 0.5, { type: 'lowpass', freq: 900, freqTo: 180, q: 1.4, peak: 0.14 * p, attack: 0.01, release: 0.45 });
+    const lane = ev && ev.lane;
+    // 来路 → 声像（-1 左 … 1 右）与音高（从下面来更闷，从正面来更响）
+    const dest = (lane === 'left' ? panDest(-1) : lane === 'right' ? panDest(1) : null) || heavyDest();
+    const low = lane === 'below' ? 0.75 : 1;
+    const hiss = lane === 'below' ? 0.6 : 1;
+    subBoom(t, dest, 140 * low, 26, 0.8, 0.3 * p, 2.0);
+    noise(t, sfxBus, 0.95, { type: 'bandpass', freq: 2600 * hiss, freqTo: 320, q: 0.7, peak: 0.26 * p, attack: 0.004, release: 0.8 });
+    noise(t + 0.18, sfxBus, 0.55, { type: 'lowpass', freq: 900, freqTo: 180, q: 1.4, peak: 0.14 * p, attack: 0.01, release: 0.45 });
+    // 横向来的那一发：先有一声"唰"（穿过隧道）
+    if (lane === 'left' || lane === 'right') {
+      noise(t - 0.12, sfxBus, 0.3, { type: 'highpass', freq: 3800, q: 0.6, peak: 0.08 * p, attack: 0.2, release: 0.1 });
+    }
   }
 
   function playEvent(ev) {

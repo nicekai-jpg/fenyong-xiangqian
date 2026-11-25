@@ -22,6 +22,7 @@ export function createSplat(canvas) {
   let flashColor = null;
   let flashCount = 0;
   const films = [];            // 整屏脏膜（怼脸时糊住视线）
+  let swipe = null;            // 观众抬手抹一把（界线两侧的屎被抹开）
   const streamHits = [];
 
   function rnd(a = 0, b = 1) { return a + Math.random() * (b - a); }
@@ -116,33 +117,51 @@ export function createSplat(canvas) {
   }
 
   /** 糊观众一脸：全屏泼，连屎带渣带蛆（power 0..1） */
-  function faceFull(power = 1) {
+  /**
+   * 糊观众一脸
+   * @param power 0.2~1.4
+   * @param strike {x,y,from}：砸点（0~1 归一化）与来路；不给就砸画面中间
+   *   每发的砸点不同 → 主要那几坨大屎的位置不同，观众"中招方式"也就不同
+   */
+  function faceFull(power = 1, strike = null) {
     const p = Math.max(0.2, Math.min(1.4, power));
-    // 怼在镜头正中间的一大坨（观众第一眼看到的就是它）
-    spawn(W * (0.42 + Math.random() * 0.16), H * (0.34 + Math.random() * 0.3), 7 + p * 5);
-    spawn(W * (0.18 + Math.random() * 0.12), H * (0.55 + Math.random() * 0.2), 4.5 + p * 3);
-    // 远景/近景交错的一圈大块
+    const cx = (strike?.x ?? 0.5) * W;
+    const cy = (strike?.y ?? 0.45) * H;
+    const from = strike?.from || 'front';
+    // 1) 砸点上最狠的一大坨 + 脚边一坨（观众第一眼看到的就是它）
+    spawn(cx + rnd(-60, 60), cy + rnd(-50, 50), 7.5 + p * 5);
+    spawn(cx + rnd(-260, 260), cy + rnd(120, 260), 4.5 + p * 3);
+    // 2) 冲向砸点的放射状溅射：从来路那一侧最密（像真的被泼到了）
+    const bias = from === 'left' ? -1 : from === 'right' ? 1 : 0;
     for (let i = 0; i < 8; i++) {
-      spawn(rnd(0.08, 0.92) * W, rnd(0.1, 0.9) * H, rnd(3.4, 6.2) * (0.7 + p * 0.5));
+      const a = Math.random() * Math.PI * 2;
+      const d = rnd(120, 520);
+      const x = cx + Math.cos(a) * d + bias * rnd(60, 260);
+      const y = cy + Math.sin(a) * d * 0.8;
+      spawn(clampW(x), clampH(y), rnd(1.6, 4.2) * (0.7 + p * 0.5));
     }
-    // 四条边各糊一条厚的（像被怼脸之后整块贴在镜头上）
+    // 3) 一圈大块（远近交错，避免整屏均匀得像贴纸）
+    for (let i = 0; i < 6; i++) spawn(rnd(0.08, 0.92) * W, rnd(0.1, 0.9) * H, rnd(3.4, 6.2) * (0.7 + p * 0.5));
+    // 4) 四条边各糊一条厚的（被怼脸之后整块贴在镜头上）
     for (let i = 0; i < 10; i++) {
       const side = i % 4;
       const x = side === 0 ? rnd(0, 0.1) * W : side === 1 ? rnd(0.9, 1) * W : rnd(0, 1) * W;
       const y = side === 2 ? rnd(0, 0.08) * H : side === 3 ? rnd(0.92, 1) * H : rnd(0, 1) * H;
       spawn(x, y, rnd(4.2, 6.6));
     }
-    // 从上往下淌的几条粗流
+    // 5) 从上往下淌的几条粗流
     for (let i = 0; i < 5; i++) spawn(rnd(0.12, 0.88) * W, rnd(-70, 30), rnd(3.4, 5.2));
-    // 散落的小溅点（画面别太空）
+    // 6) 散落的小溅点
     for (let i = 0; i < 12; i++) spawn(rnd(0.03, 0.97) * W, rnd(0.03, 0.97) * H, rnd(0.8, 1.8));
-    // 整屏一层"被糊住"的脏膜：怼脸那下不是闪光，是视线被挡住了（2.2 秒化开）
+    // 7) 整屏一层"被糊住"的脏膜：怼脸那下不是闪光，是视线被挡住了（2.2 秒化开）
     films.length = 0;
-    films.push({ t: 0, life: 2.2, a: 0.62 * Math.min(1, p + 0.2), seed: Math.random() * 997 });
+    films.push({ t: 0, life: 2.2, a: 0.62 * Math.min(1, p + 0.2), seed: Math.random() * 997, cx: cx / W, cy: cy / H });
     flash = 1; flashCount++;
     flashColor = 'rgba(96,72,20,';
     dirty = true;
   }
+  const clampW = (v) => (v < 0 ? 0 : v > W ? W : v);
+  const clampH = (v) => (v < 0 ? 0 : v > H ? H : v);
 
   function event(ev, game) {
     if (!ev || !game) return;
@@ -210,12 +229,17 @@ export function createSplat(canvas) {
       while (films.length && films[0].t > films[0].life) films.shift();
       dirty = true;
     }
+    if (swipe) {
+      swipe.t += dt;
+      if (swipe.t > swipe.life) swipe = null;
+      dirty = true;
+    }
     sprayHeat = Math.max(0, sprayHeat - dt * 0.6);
     if (flash > 0) { flash = Math.max(0, flash - dt * 8); dirty = true; }
     const player = game?.player;
     const spraying = !!player?.spraying;
 
-    if (splats.length === 0 && !spraying && !streamHits.length && !films.length) {
+    if (splats.length === 0 && !spraying && !streamHits.length && !films.length && !swipe) {
       if (dirty) { ctx.clearRect(0, 0, W, H); dirty = false; }
       return;
     }
@@ -225,6 +249,7 @@ export function createSplat(canvas) {
     ctx.clearRect(0, 0, W, H);
     // 先铺脏膜（在屎块下面）：整屏泛黄褐 + 一抹抹擦不干净的手印
     for (const f of films) drawFilm(ctx, f);
+    if (swipe) drawSwipe(ctx, swipe);
     if (flash > 0) drawFlash(ctx, flash, flashHue, flashColor);
     if (streamHits.length) drawStream(ctx);
     if (!lowQuality) drawLensDirt(ctx, spraying, player, dt);
@@ -441,7 +466,8 @@ export function createSplat(canvas) {
     const a = f.a * Math.pow(1 - k, 1.6);
     if (a <= 0.002) return;
     c.save();
-    const g = c.createRadialGradient(W * 0.46, H * 0.44, H * 0.05, W * 0.5, H * 0.5, H * 0.92);
+    const fx = (f.cx ?? 0.5) * W, fy = (f.cy ?? 0.5) * H;
+    const g = c.createRadialGradient(fx, fy, H * 0.05, fx, fy, H * 0.95);
     g.addColorStop(0, `rgba(52,42,14,${(a * 0.55).toFixed(3)})`);
     g.addColorStop(0.55, `rgba(38,30,10,${(a * 0.8).toFixed(3)})`);
     g.addColorStop(1, `rgba(14,10,4,${(a * 1.0).toFixed(3)})`);
@@ -459,6 +485,46 @@ export function createSplat(canvas) {
       c.moveTo(-40, y0);
       c.bezierCurveTo(W * 0.3, y0 + 60 * Math.sin(f.seed + i), W * 0.7, y0 - 50, W + 40, y0 + 30);
       c.stroke();
+    }
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
+  /** 观众抬手抹一把：一条湿亮的"擦过"痕，从现在往下抹到屏幕底边 */
+  function wipe(x0, y0, x1 = x0 + 60, y1 = y0 + 420) {
+    swipe = { x0, y0, x1, y1, t: 0, life: 0.9, seed: Math.random() * 99 };
+    dirty = true;
+  }
+
+  function drawSwipe(c, sw) {
+    const k = clamp01(sw.t / sw.life);
+    const a = (1 - k) * 0.9;
+    if (a <= 0.01) return;
+    c.save();
+    c.globalCompositeOperation = 'source-over';
+    // 擦过的地方"擦掉"一点：用稍浅的湿光覆盖（不是真擦干净，是把屎抹开了）
+    c.globalAlpha = a * 0.55;
+    const g = c.createLinearGradient(sw.x0, sw.y0, sw.x1, sw.y1);
+    g.addColorStop(0, 'rgba(190,176,120,0.25)');
+    g.addColorStop(0.4, 'rgba(150,136,80,0.5)');
+    g.addColorStop(1, 'rgba(60,50,20,0.15)');
+    c.strokeStyle = g;
+    c.lineCap = 'round';
+    c.lineWidth = 70;
+    c.beginPath();
+    c.moveTo(sw.x0, sw.y0);
+    c.bezierCurveTo(sw.x0 + 40, sw.y0 + (sw.y1 - sw.y0) * 0.4, sw.x1 - 30, sw.y0 + (sw.y1 - sw.y0) * 0.7, sw.x1, sw.y1);
+    c.stroke();
+    // 抹开的碎渣沿痕分布
+    c.fillStyle = 'rgba(40,32,12,0.75)';
+    for (let i = 0; i < 18; i++) {
+      const q = (i / 18) * (0.4 + k * 0.6);
+      const x = sw.x0 + (sw.x1 - sw.x0) * q + Math.sin(i * 3 + sw.seed) * 40;
+      const y = sw.y0 + (sw.y1 - sw.y0) * q;
+      c.globalAlpha = a * 0.6;
+      c.beginPath();
+      c.arc(x, y, 3 + (i % 4) * 3, 0, Math.PI * 2);
+      c.fill();
     }
     c.globalAlpha = 1;
     c.restore();
@@ -575,9 +641,10 @@ export function createSplat(canvas) {
     event,
     faceFull,
     stream,
+    wipe,
     get streaming() { return streamHits.length; },
     update,
-    reset() { splats = []; films.length = 0; sprayHeat = 0; flash = 0; streamHits.length = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
+    reset() { splats = []; films.length = 0; swipe = null; sprayHeat = 0; flash = 0; streamHits.length = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
     clear() { this.reset(); },
     setQuality(q) { lowQuality = q === 'low'; },
     get count() { return splats.length; },

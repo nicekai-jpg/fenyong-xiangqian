@@ -84,6 +84,8 @@ export function createUI(root, handlers = {}, opts = {}) {
   const audio = opts.audio || null;
   let titleRef = null;       // 标题页 DOM 句柄（每次 showTitle 重建）
   let captionTimer = 0;
+  let markTimer = 0;
+  let lastMark = null;       // 上一发的来路/形状（菜单上写"这一发：从哪来 · 什么样"）
 
   const call = (name, ...args) => {
     const fn = handlers[name];
@@ -99,6 +101,7 @@ export function createUI(root, handlers = {}, opts = {}) {
     hud = null;
     bootRef = null;
     titleRef = null;
+    clearTimeout(markTimer);
     helpOpen = false;
     root.classList.remove('is-playing');
     if (nextMode === 'play') root.classList.add('is-playing');
@@ -203,6 +206,8 @@ export function createUI(root, handlers = {}, opts = {}) {
           <div class="title-tagline">吃得越多，喷得越炸，也越沉。</div>
         </div>
         <div class="title-caption" aria-live="polite"></div>
+        <div class="title-mark mono" aria-hidden="true"></div>
+        <button class="clickable title-wipe" type="button" title="糊成这样了？点我擦一下"><span>✋</span>擦一把</button>
         <div class="title-menu"></div>
         <div class="title-side">
           <div class="side-label mono">CAMPAIGN · 三关</div>
@@ -236,6 +241,8 @@ export function createUI(root, handlers = {}, opts = {}) {
     // ---- 开场演出所需的 DOM 句柄（每次重进标题页都重绑） ----
     titleRef = {
       screen,
+      mark: screen.querySelector('.title-mark'),
+      wipeBtn: screen.querySelector('.title-wipe'),
       hero: screen.querySelector('.title-hero'),
       warn: screen.querySelector('.title-warn'),
       caption: screen.querySelector('.title-caption'),
@@ -278,6 +285,7 @@ export function createUI(root, handlers = {}, opts = {}) {
     if (!replay && !reduce) menu.style.pointerEvents = 'none';
     else screen.classList.add('is-slammed', 'is-menu');
 
+    titleRef.wipeBtn?.addEventListener('click', () => wipeFace());
     screen.querySelector('.help-close')?.addEventListener('click', () => {
       helpOpen = false;
       screen.classList.remove('help-open');
@@ -285,19 +293,40 @@ export function createUI(root, handlers = {}, opts = {}) {
   }
 
   /* ---------------- 开场演出：脚本落地（被 main 每帧 update 驱动） ---------------- */
+  /** 这一发砸在屏幕的哪儿（titleAttract 每发给的 strike，0~1 归一化坐标） */
+  function titleStrike() {
+    const st = attract?.state?.strike;
+    if (!st) return { x: 0.5, y: 0.42, from: 'front' };
+    return st;
+  }
+
+  /** 按来路把"一股屎"从对应屏幕边冲向砸点 */
+  function streamFor(strike) {
+    const tx = strike.x * 1600;
+    const ty = strike.y * 900;
+    if (!splat?.stream) return;
+    if (strike.from === 'left') splat.stream(-80, ty + 120, tx, ty, 1.4);
+    else if (strike.from === 'right') splat.stream(1680, ty + 120, tx, ty, 1.4);
+    else if (strike.from === 'below') splat.stream(tx + 120, 980, tx, ty, 1.6);
+    else splat.stream(800, 470, tx, ty, 1.4);
+  }
+
   function playTitleEvent(b) {
     const r = titleRef;
     if (!r) return;
+    const strike = titleStrike();
+    r.warn.style.setProperty('--sx', `${(strike.x * 100).toFixed(1)}%`);
+    r.warn.style.setProperty('--sy', `${(strike.y * 100).toFixed(1)}%`);
     switch (b.kind) {
       case 'warn': {
         r.screen.classList.add('is-charging');
         break;
       }
       case 'impact': {
-        // 糊脸：全屏脏污 + 冲击闪 + 震屏 + 警报条炸开
-        // 先朝镜头正中间喷一股（0.3 秒穿过画面），再整屏泼开
-        splat?.stream?.(800, 470, 760, 430, 1.4);
-        splat?.faceFull?.(1);
+        // 糊脸：一股屎从来路冲向砸点 → 整屏泼开
+        streamFor(strike);
+        splat?.faceFull?.(1, strike);
+        audio?.playEvent?.({ type: 'titleBlast', power: 1, lane: strike.from });
         r.warn.classList.remove('hit');
         void r.warn.offsetWidth;
         r.warn.classList.add('hit');
@@ -318,11 +347,13 @@ export function createUI(root, handlers = {}, opts = {}) {
         break;
       }
       case 'second': {
-        // 第二发：直接糊观众一脸（这次没喷到屏幕，喷到了你）
-        splat?.faceFull?.(0.85);
+        // 补喷：直接糊观众一脸（这次没喷到屏幕，喷到了你），砸点也是随机的
+        splat?.faceFull?.(0.85, strike);
+        audio?.playEvent?.({ type: 'titleBlast', power: 0.7, lane: strike.from });
         r.screen.classList.remove('is-second');
         void r.screen.offsetWidth;
         r.screen.classList.add('is-second');
+        markShot();
         break;
       }
       case 'caption': {
@@ -333,11 +364,41 @@ export function createUI(root, handlers = {}, opts = {}) {
     }
   }
 
+  /** 屏幕上角写清"这一发"：从哪来 · 什么样 · 几发 */
+  function markShot() {
+    const r = titleRef;
+    const sh = attract?.shot;
+    if (!r || !sh) return;
+    const phase = attract.state.phase;
+    if (phase !== 'hit' && phase !== 'hype') return;   // 冲刺中先不剧透，糊完才挂牌
+    const laneName = sh.laneLabel ?? '';
+    r.mark.textContent = `#${String(sh.n).padStart(2, '0')} · ${laneName} · ${sh.formLabel ?? ''}`;
+    r.mark.classList.add('show');
+    r.wipeBtn.classList.add('show');
+    clearTimeout(markTimer);
+    markTimer = setTimeout(() => {
+      r.mark?.classList.remove('show');
+      r.wipeBtn?.classList.remove('show');
+    }, 4200);
+    lastMark = sh;
+  }
+
+  /** 糊成这样了？点一下，抬手抹一把（屎被抹开，露出一点视线） */
+  function wipeFace() {
+    if (!splat?.wipe) return;
+    const st = attract?.state?.strike || { x: 0.5, y: 0.45 };
+    splat.wipe(st.x * 1600 + 40, st.y * 900 - 40);
+    splat.faceFull?.(0.25, st);        // 抹的时候又多了一点
+    titleRef?.wipeBtn?.classList.remove('show');
+    titleRef?.mark?.classList.remove('show');
+  }
+
   function showCaption(text) {
     const r = titleRef;
     if (!r) return;
     r.caption.textContent = text;
-    r.caption.classList.toggle('top', /井盖|窜稀|^\.\.\./.test(text) || (attract && attract.state.charge?.on && attract.state.charge.t < 0));
+    // 冲刺阶段（还没糊脸）的台词放顶部，别挡着扑过来的那泡
+    r.caption.classList.toggle('top', !!(attract && attract.state.charge?.on && attract.state.charge.t < 0));
     r.caption.classList.remove('show');
     // 强制重排以重播动画
     void r.caption.offsetWidth;
@@ -358,10 +419,12 @@ export function createUI(root, handlers = {}, opts = {}) {
     if (evs.length) {
       for (const b of evs) playTitleEvent(b);
       // 音效挂在这里一起发
-      if (evs.some((b) => b.kind === 'impact')) audio?.playEvent?.({ type: 'titleBlast', power: 1 });
-      if (evs.some((b) => b.kind === 'second')) audio?.playEvent?.({ type: 'titleBlast', power: 0.7 });
+      // 冲击音在 playTitleEvent 里按"来路"发（左/右/下/正面音像不同），这里只处理低鸣
       if (evs.some((b) => b.kind === 'warn')) audio?.playEvent?.({ type: 'titleRumble', dur: 1.3 });
     }
+    // 调试 seek / 换发之后，标记要跟着当前这一发（不靠事件也能对上）
+    const cur = attract.shot;
+    if (cur && (!lastMark || lastMark.n !== cur.n)) markShot();
     // 冲刺阶段：标题先被压扁/悬着，等着糊脸
     const c = attract.state.charge;
     if (c?.on && c.t < 0) titleRef.screen.classList.add('is-charging');
@@ -2350,6 +2413,7 @@ export function createUI(root, handlers = {}, opts = {}) {
     update, handleEvent, toast, setMuted, setHUDVisible,
     /** 演出编排实例（main 持有同一份；测试/调试用） */
     get attract() { return attract; },
+    get lastTitleMark() { return lastMark; },
     setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };
 }

@@ -183,6 +183,10 @@ sprayStart 事件
 ```
 
 - 编排层 `createTitleAttract({ rand })` 纯状态机，**不碰 DOM/WebGL**，无定时器（主循环每帧驱动），并可由 `test/smoke.mjs` 直接测。
+- **每发不重样**：`rollShot()` 每发抽一次来路（`TRAJECTORIES`：front/left/right/low）、形状（`FORMS`：coil/lump/egg/swirl/load）、
+  新鲜度 `color`、是否乱转 `spin`、砸点 `strike{x,y,from}`、四类台词；用洗牌牌堆抽台词（一轮不重复），
+  并保证连续两发 lane+form 至少变一个。这些参数每帧写进 `game.titleCharge`，渲染层据此换几何/弹道，
+  UI 据 `strike` 决定整屏屎泼在哪、角标怎么写、糊脸音从哪边来（`audio.panDest` 左右声像）。
 - UI 每帧 `ui.update()` → `updateTitleAttract`：吃脚本事件（impact/slam/menu/second/caption/warn）落地 DOM 与音效，并把 `game.titleCharge` 写给渲染层。
 - 减少动态：`prefers-reduced-motion` 或 `?motion=reduce` → 不冲镜，直接高潮。
 - 调试：`__dsh.titleCharge(true)` 立刻怼脸；`__dsh.titleSeek(-1.0, {pause:true})` 冻结在冲刺中段截图。
@@ -194,7 +198,8 @@ sprayStart 事件
 ```js
 export function createSplat(canvas) -> {
   event(ev, game),   // 吃 sim 事件：spray/sprayStart/hurt/bossHit/bossDown → 生成屏幕污渍
-  faceFull(power),   // 整屏泼屎（标题页糊观众一脸）
+  faceFull(power, strike), // 整屏泼屎（标题页糊观众一脸；strike 决定主要几坨泼在哪）
+  wipe(x0, y0),      // 观众抬手抹一把（屎被抹开一条湿痕）
   stream(x0,y0,x1,y1,power), // 一股屎冲向镜头（0.34s）
   update(game, dt),  // 每帧重绘：污渍 + 下淌 + 喷射时的边缘脏污/速度线
   reset(), clear(), setQuality('low'|'high'),

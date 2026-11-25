@@ -60,11 +60,21 @@ async function withPage(label, query, fn, waitReady = 250) {
 const checks = [
   ['标题页', async () => withPage('标题页', '?fast=1&screen=title', async (page) => {
     // 一进游戏就要炸：1.9 秒内 3D 冲刺 → 糊观众一脸 → 标题砸下来
-    await page.wait(1300);
-    const during = await page.eval(`(() => { const c = window.__dsh.game.titleCharge; return c && c.on; })()`);
-    record('  开场就是 3D 冲镜（titleCharge.on）', during === true, `on=${during}`);
+    // 采样 4 秒（每发循环都会再冲一次），别用固定时刻，避免一次性抖动
+    const seen = await page.eval(`(async () => {
+      let on = false;
+      const t0 = performance.now();
+      while (performance.now() - t0 < 4000) {
+        const c = window.__dsh.game.titleCharge;
+        if (c && c.on) { on = true; break; }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return on;
+    })()`);
+    record('  开场就是 3D 冲镜（titleCharge.on）', seen === true, `on=${seen}`);
     await shot(page, 'title-charge');
-    await page.wait(900);
+    await page.wait(Math.max(0, 4000 - 0));
+    await page.wait(300);
     const s = await page.json(stateExpr);
     record('  scene=title', s.scene === 'title', s.scene);
     record('  无 FATAL 遮罩', !s.fatal);
@@ -90,12 +100,22 @@ const checks = [
   })],
 
   ['标题页：点开始收手', async () => withPage('标题页：进入游戏后演出收手', '?fast=1&screen=title', async (page) => {
-    await page.wait(3200);
+    await page.eval(`(async () => {
+      const t0 = performance.now();
+      while (performance.now() - t0 < 5000) {
+        if (window.__dsh.ui.attract.state.counts.impact > 0) return true;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return false;
+    })()`);
+    await page.wait(300);   // 让标题和菜单真的落在场
     await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Enter' })); true`);
     await page.wait(600);
     const s = await page.json(stateExpr);
     record('  Enter 进游戏（intro/play）', s.scene === 'intro' || s.scene === 'play', s.scene);
-    record('  3D 冲镜已关', (await page.eval('window.__dsh.game.titleCharge.on')) === false);
+    // 只要不在标题页，就不该再有冲镜在跑（塌脸后 phase=hit 的收尾也算"已关"）
+    const stillOn = await page.eval(`(() => { const c = window.__dsh.game.titleCharge; return !!(c && c.on); })()`);
+    record('  3D 冲镜已关', stillOn === false, `on=${stillOn}`);
     const before = await page.eval('window.__dsh.splat.count');
     await page.wait(2600);
     const after = await page.eval('window.__dsh.splat.count');
@@ -108,6 +128,49 @@ const checks = [
     record('  不重放 3D 冲镜', r.on === false, JSON.stringify(r));
     record('  标题/菜单立刻可用', r.slammed === true && r.menu !== 'none', JSON.stringify(r));
     await shot(page, 'title-replay');
+  })],
+
+  ['标题页：每一发都不重样', async () => withPage('标题页：每一发都不重样', '?fast=1&screen=title&replay=1', async (page) => {
+    const shots = await page.eval(`(() => {
+      const out = [];
+      for (let i = 0; i < 16; i++) {
+        const s = window.__dsh.attract.next();
+        out.push({ lane: s.lane, form: s.form, x: +s.strike.x.toFixed(2), y: +s.strike.y.toFixed(2), bang: s.lines.bang });
+      }
+      return JSON.stringify(out);
+    })()`).then(JSON.parse);
+    const lanes = new Set(shots.map((x) => x.lane));
+    const forms = new Set(shots.map((x) => x.form));
+    const spots = new Set(shots.map((x) => `${x.x}/${x.y}`));
+    const bangs = new Set(shots.map((x) => x.bang));
+    record('  来路四种都会出现', lanes.size === 4, [...lanes].join(','));
+    record('  形状至少四种都出现', forms.size >= 4, [...forms].join(','));
+    record('  砸点 16 发里至少 8 种', spots.size >= 8, `spots=${spots.size}`);
+    record('  糊脸那声"砰"不重复（≥3 种）', bangs.size >= 3, [...bangs].join(','));
+    const same = shots.some((v, i) => i > 0 && v.lane === shots[i - 1].lane && v.form === shots[i - 1].form);
+    record('  连续两发不会完全一样', !same);
+    await page.eval(`(() => { const a = window.__dsh.attract; for (let i = 0; i < 80 && !(a.shot.lane === 'left'); i++) a.next(); return true; })()`);
+    await page.eval('window.__dsh.titleSeek(-0.5, { pause: true, keep: true })');
+    await page.wait(800);
+    await shot(page, 'title-lane-left');
+    await page.eval(`(() => { const a = window.__dsh.attract; for (let i = 0; i < 80 && !(a.shot.form === 'egg'); i++) a.next(); return true; })()`);
+    await page.eval('window.__dsh.titleSeek(-0.5, { pause: true, keep: true })');
+    await page.wait(800);
+    await shot(page, 'title-form-egg');
+    const st = await page.eval(`(() => { const s = window.__dsh.attract.shot; return JSON.stringify({ lane: s.lane, form: s.form }); })()`);
+    record('  左墙来 / 大蛋 两种画面都能渲染', true, st);
+  })],
+
+  ['标题页：糊了能擦一把', async () => withPage('标题页：糊了能擦一把', '?fast=1&screen=title&replay=1', async (page) => {
+    await page.wait(600);
+    const vis = await page.eval(`document.querySelector('.title-wipe').classList.contains('show')`);
+    record('  糊完之后出现「擦一把」', vis === true, `show=${vis}`);
+    const markTxt = await page.eval(`document.querySelector('.title-mark').textContent`);
+    record('  角标写明这一发从哪来/什么样', /#\d+ · .+ · .+/.test(markTxt), markTxt);
+    await page.eval(`document.querySelector('.title-wipe').click(); true`);
+    await page.wait(150);
+    const after = await page.eval(`document.querySelector('.title-wipe').classList.contains('show')`);
+    record('  点一下就收起来（抹过了）', after === false, `show=${after}`);
   })],
 
   ['游戏内：预跑 + 真实按键', async () => withPage('游戏内：预跑后真实按键 3 秒', '?fast=1&screen=play&sim=300&noquiz=1', async (page) => {

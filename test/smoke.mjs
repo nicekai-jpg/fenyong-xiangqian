@@ -6,7 +6,7 @@ import * as S from '../src/sim.js';
 import { LEVELS, SPRINT_LEVELS } from '../src/levels.js';
 import { QUIZ, rollQuiz, resetQuizHistory } from '../src/quiz.js';
 import { PHYS, TUNNEL } from '../src/config.js';
-import { createTitleAttract, ATTRACT_BEATS } from '../src/titleAttract.js';
+import { createTitleAttract, ATTRACT_BEATS, LINES, TRAJECTORIES, FORMS } from '../src/titleAttract.js';
 
 const DT = 1 / 60;
 const finite = (v) => Number.isFinite(v);
@@ -652,10 +652,80 @@ test('开场演出：3D 冲刺参数 sanity（从远处冲到镜头、冲完退�
   assert.ok(maxT <= 0.4, `冲刺必须在 t≈0 就怼到脸，实际峰值 t=${maxT.toFixed(2)}`);
 });
 
-test('开场演出：脚本里那句「有人要窜稀了」必须在（用户点名的梗）', () => {
-  const caps = ATTRACT_BEATS.filter((b) => b.kind === 'caption').map((b) => b.text);
-  assert.ok(caps.some((t) => t.includes('窜稀')), `台词=${caps.join(' / ')}`);
-  assert.ok(caps.some((t) => t.includes('砰')), '糊脸要有一声"砰"');
+test('开场演出：每发都有台词，且台词库里有「有人要窜稀了」（用户点名的梗）', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin();
+  const ev = runAttract(a, 1.2);
+  assert.ok(ev.filter((k) => k === 'caption').length >= 2, '冲刺阶段至少两句台词');
+  assert.ok(LINES.shout.some((t) => t.includes('窜稀')), '窜稀那句仍在库里');
+  assert.ok(LINES.bang.length >= 3 && LINES.open.length >= 4, '台词库要够多才不会重复');
+});
+
+/* ------------------------------ 每发不重样 ------------------------------ */
+function runShots(n) {
+  const a = createTitleAttract();
+  a.begin();
+  const shots = [a.shot];
+  for (let i = 1; i < n; i++) shots.push(a.next());
+  return shots;
+}
+
+test('不重样：连续两发，来路和形状至少有一项不同', () => {
+  const a = createTitleAttract();
+  a.begin();
+  let prev = a.shot;
+  for (let i = 0; i < 30; i++) {
+    const cur = a.next();
+    assert.ok(cur.lane !== prev.lane || cur.form !== prev.form,
+      `第 ${i} 发和上一发完全一样：${cur.lane}/${cur.form}`);
+    prev = cur;
+  }
+});
+
+test('不重样：来路四种、形状五种都会出现', () => {
+  const shots = runShots(60);
+  const lanes = new Set(shots.map((x) => x.lane));
+  const forms = new Set(shots.map((x) => x.form));
+  assert.strictEqual(lanes.size, TRAJECTORIES.length, `来路=${[...lanes]}`);
+  assert.strictEqual(forms.size, FORMS.length, `形状=${[...forms]}`);
+});
+
+test('不重样：砸点会变（不会每发都糊在同一个地方）', () => {
+  const shots = runShots(20);
+  const pts = new Set(shots.map((x) => `${Math.round(x.strike.x * 10)}/${Math.round(x.strike.y * 10)}`));
+  assert.ok(pts.size >= 8, `砸点种类=${pts.size}`);
+  for (const sh of shots) {
+    assert.ok(sh.strike.x > 0 && sh.strike.x < 1 && sh.strike.y > 0 && sh.strike.y < 1, '砸点要在画面里');
+  }
+  assert.ok(shots.some((x) => x.strike.from === 'left') && shots.some((x) => x.strike.from === 'right'), '左右横插的砸点要从对应边冲过来');
+});
+
+test('不重样：台词一轮内不重复（抽完才洗牌）', () => {
+  const a = createTitleAttract();
+  a.begin();
+  const spoken = [];
+  for (let i = 0; i < LINES.open.length; i++) {
+    spoken.push(a.shot.lines.open);
+    a.next();
+  }
+  assert.strictEqual(new Set(spoken).size, LINES.open.length, `一轮 ${LINES.open.length} 发里出现了重复：${spoken.join(' / ')}`);
+});
+
+test('不重样：新鲜度是会变的（黄绿新屎 ↔ 深褐老屎）', () => {
+  const shots = runShots(12);
+  const cols = shots.map((x) => x.color);
+  assert.ok(Math.max(...cols) - Math.min(...cols) > 0.5, `新鲜度跨度=${Math.max(...cols) - Math.min(...cols)}`);
+});
+
+test('不重样：3D 参数会随发数变化（lane/form/color/spin 都写进 charge）', () => {
+  const a = createTitleAttract();
+  a.begin();
+  const c1 = { ...a.state.charge };
+  a.next();
+  a.update(1 / 60);
+  const c2 = { ...a.state.charge };
+  assert.ok(c1.lane !== c2.lane || c1.form !== c2.form || c1.color !== c2.color, '上一发和这一发的 3D 参数不能完全一致');
+  assert.ok(typeof c2.spin === 'boolean');
 });
 
 console.log(`\n${passed} 个用例通过${process.exitCode ? '（有失败）' : ''}`);

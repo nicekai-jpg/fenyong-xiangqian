@@ -3795,60 +3795,129 @@ export function createRenderer(canvas) {
    * TITLE CHARGE —— 标题页 3D 演出：一泡大屎朝镜头冲过来
    * 只读 game.titleCharge（main 每帧写入的纯数值），不碰玩法状态。
    * 坐标就是 sim 坐标（x 前进 / y 向下 / z 左右），位置用 (sim.z, -sim.y, sim.x)。
+   *
+   * titleCharge 携带的「这一发」参数（由 titleAttract 每发抽一次，见那里 TRAJECTORIES）：
+   *   lane    'front' 从正前方怼 | 'left' 从左墙横插 | 'right' 从右墙横插 | 'low' 从洞底冲上来
+   *   form    'coil' 一长串 | 'lump' 一坨实心 | 'egg' 大蛋 | 'swirl' 螺旋 | 'load' 还没形（只是一股流）
+   *   color   0.0~1.0 咖色深浅（新屎偏黄绿，老屎偏深褐）
+   *   spin    本发是否乱转
    * ======================================================================== */
   const TITLE_SPEED = 1150;        // sim 单位/秒，约 2 秒从隧道深处怼到脸上
   const TITLE_Y = MIDY - 150;      // 屎的本体中心：对准标题下方那片空白（屏幕中部偏上）
   let titleRoot = null;
-  let titleBlob = null;
   let titleMouth = null;
+  let titleBeam = null;
+  let titleLump = null;
+  let titleCoil = null;
   let titleEyes = [];
   let titleLines = null;
   let titleGrit = null;
   let titleLight = null;
   let titleFogSaved = null;
+  let titleForm = '';
+  let titleColor = 0.2;
+
+  const TITLE_FORMS = ['coil', 'lump', 'egg', 'swirl', 'load'];
+  const BROWN_SET = [0x5a4a14, 0x4a3812, 0x3b2d13, 0x2f2510, 0x43340f, 0x352707, 0x2a220d, 0x1e180a];
+  const POOP_MATS = [];
+  function titleMat(i) {
+    if (!POOP_MATS[i]) {
+      POOP_MATS[i] = new THREE.MeshLambertMaterial({
+        vertexColors: true, flatShading: true, emissive: 0x5a4620, emissiveIntensity: 1.0,
+      });
+    }
+    return POOP_MATS[i];
+  }
+  /** 按"新鲜度"取咖色：0 = 刚窜出来偏黄绿，1 = 陈年深褐 */
+  function titleBrown(fresh, i) {
+    const cols = ['#5e5218', '#54460f', '#4a3c12', '#3f3210', '#352a0e', '#2b220c', '#211a09', '#171206'];
+    const idx = Math.round(clamp(fresh, 0, 1) * (cols.length - 1) + (i % 3) * 0.6);
+    return cols[clamp(idx, 0, cols.length - 1)];
+  }
+
+  /** 按形状重建本体几何（只在 form 变化时做） */
+  function buildTitleBody(form, fresh) {
+    if (titleLump) { titleRoot.remove(titleLump); titleLump.geometry.dispose(); titleLump = null; }
+    if (titleCoil) { titleRoot.remove(titleCoil); titleCoil = null; }
+    const kit = createKit();
+    if (form === 'coil') {
+      // 一长串：从镜头正前方一路连到隧道深处，像被拽出来的一条
+      for (let i = 0; i < 22; i++) {
+        const a = i * 1.7;
+        const r = Math.max(0, 40 - i * 1.6);
+        kit.add(geoIco(), M(
+          Math.cos(a) * r, Math.sin(a * 1.3) * r * 0.8, -i * 52,
+          a * 0.8, a * 1.4, a * 0.5,
+          78 - i * 2.2, 72 - i * 2, 70 - i * 2,
+        ), titleBrown(fresh, i));
+      }
+    } else if (form === 'lump') {
+      // 一坨实心：几颗大球挤在一起，坑坑洼洼
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.1;
+        const rr = i === 0 ? 0 : 46 + (i % 3) * 22;
+        kit.add(geoIco(), M(
+          Math.cos(a) * rr, Math.sin(a * 1.6) * rr * 0.8, -i * 34,
+          a, a * 1.7, a * 0.6,
+          150 + (i % 3) * 26, 132 + (i % 2) * 24, 140 + (i % 4) * 22,
+        ), titleBrown(fresh, i));
+      }
+    } else if (form === 'egg') {
+      // 大蛋：一个又高又圆的巨蛋（外层再糊两层，边缘不规则）
+      kit.add(geoIco(), M(0, 0, -60, 0.3, 0.6, 0.2, 190, 230, 190), titleBrown(fresh, 1));
+      kit.add(geoIco(), M(-40, 30, 40, 0.8, 0.2, 1.1, 90, 80, 90), titleBrown(fresh, 2));
+      kit.add(geoIco(), M(55, -50, 20, 1.4, 0.9, 0.4, 70, 64, 70), titleBrown(fresh, 3));
+      kit.add(geoIco(), M(10, -120, 30, 0.2, 1.3, 0.9, 60, 52, 60), titleBrown(fresh, 4));
+    } else {
+      // 螺旋：一圈圈往上盘，顶端收成小尖
+      for (let i = 0; i < 16; i++) {
+        const k = i / 15;
+        const a = i * 0.9;
+        const r = 70 * (1 - k * 0.75);
+        const s = 120 - k * 80;
+        kit.add(geoIco(), M(
+          Math.cos(a) * r, -k * 140 + 40, -k * 120 - 10,
+          a * 0.5, a, a * 0.3,
+          s, s * 0.82, s,
+        ), titleBrown(fresh, i));
+      }
+    }
+    // 'load'：只有那股屎柱，没有成形本体
+    titleLump = kit.empty ? null : kit.build(titleMat(0));
+    if (titleLump) {
+      titleLump.position.z = 0;
+      titleRoot.add(titleLump);
+    }
+    titleForm = form;
+    titleColor = fresh;
+  }
 
   function buildTitleCharge() {
     const root = new THREE.Group();
     root.visible = false;
     scene.add(root);
 
-    // 炮口：一团正在往外顶的褐色圆盘（屎是从这里窜出来的）
+    // 喷口：这一发是从哪冒出来的（井口 / 墙缝 / 地面盖板），画一圈脏色的口子
     const mouth = new THREE.Mesh(geoSph(), new THREE.MeshLambertMaterial({ color: 0x3a2a12, emissive: 0x140d05 }));
     mouth.scale.set(150, 150, 30);
     root.add(mouth);
+    titleMouth = mouth;
 
-    // 一束从本体射向镜头的屎柱（保证"窜"能看见，不管机位在哪）
-    const beamGeo = new THREE.CylinderGeometry(46, 18, 700, 10, 1, true);
-    beamGeo.rotateX(Math.PI / 2);          // 圆柱轴转到 +z（朝镜头）
-    const beam = new THREE.Mesh(beamGeo, new THREE.MeshLambertMaterial({
+    // 一道从喷口射出来的屎柱（保证"窜"看得见）
+    const beamGeo = new THREE.CylinderGeometry(46, 18, 900, 10, 1, true);
+    beamGeo.rotateX(Math.PI / 2);
+    titleBeam = new THREE.Mesh(beamGeo, new THREE.MeshLambertMaterial({
       color: 0x4a3812, emissive: 0x241a08, flatShading: true, transparent: true, opacity: 0.96,
     }));
-    beam.position.set(0, 0, 380);
-    root.add(beam);
+    titleBeam.position.set(0, 0, 430);
+    root.add(titleBeam);
 
-    // 巨屎本体：一串球体合并成一个 mesh（越靠近镜头越大，像被喷出来的一坨）
-    const kit = createKit();
-    const browns = [0x3b2d13, 0x2f2510, 0x43340f, 0x2a220d, 0x352707, 0x4a3812];
-    for (let i = 0; i < 18; i++) {
-      const a = i * 2.399;
-      const r = 20 + i * 13;
-      const rr = i === 0 ? 0 : 34 + (i % 4) * 16;
-      kit.add(geoIco(), M(
-        Math.cos(a) * rr, Math.sin(a * 1.7) * rr * 0.7, -r,
-        a * 0.8, a * 1.4, a * 0.5,
-        46 + (i % 4) * 14, 40 + (i % 3) * 12, 40 + (i % 5) * 12,
-      ), browns[i % browns.length]);
-    }
-    // 自发光一点，保证在昏暗的隧道里也能"扑脸"（Lambert 只吃环境光的话会黑成一坨）
-    const blob = kit.build(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x6a5424, emissiveIntensity: 1.0 }));
-    root.add(blob);
-
-    // 一张脸：一双瞪到极限的白眼（还有血丝红圈）+ 黑瞳 + 往下压的怒气眉
+    // 一张脸（有些形状干脆不长脸，所以每发按需显隐）
     const eyeW = new THREE.MeshBasicMaterial({ color: 0xfff8ea });
     const eyeB = new THREE.MeshBasicMaterial({ color: 0x080503 });
     const eyeR = new THREE.MeshBasicMaterial({ color: 0x8e1a10 });
     const browM = new THREE.MeshLambertMaterial({ color: 0x1a1208, emissive: 0x0a0702 });
-    const eyes = [];
+    titleEyes = [];
     for (const side of [-1, 1]) {
       const g = new THREE.Group();
       const rim = new THREE.Mesh(geoSph(), eyeR);
@@ -3861,7 +3930,6 @@ export function createRenderer(canvas) {
       b.position.set(0, 0, 18);
       b.scale.set(26, 30, 12);
       g.add(b);
-      // 怒气眉：斜着压在眼睛上面
       const brow = new THREE.Mesh(geoBox(), browM);
       brow.position.set(0, 62, 16);
       brow.scale.set(100, 20, 18);
@@ -3869,26 +3937,26 @@ export function createRenderer(canvas) {
       g.add(brow);
       g.position.set(side * 88, 70, 250);
       root.add(g);
-      eyes.push(g);
+      titleEyes.push(g);
     }
 
-    // 碎渣：绕本体乱飞的小石粒
+    // 碎渣
     const NG = 90;
     const gritGeo = new THREE.BufferGeometry();
     gritGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NG * 3), 3));
     const gritCol = new Float32Array(NG * 3);
     for (let i = 0; i < NG; i++) {
-      const c = new THREE.Color(i % 4 === 0 ? 0x7a6a20 : i % 3 === 0 ? 0x4a3812 : 0x241c0a);
+      const c = new THREE.Color(i % 4 === 0 ? 0x8a7a2a : i % 3 === 0 ? 0x5a4a14 : 0x241c0a);
       gritCol.set([c.r, c.g, c.b], i * 3);
     }
     gritGeo.setAttribute('color', new THREE.BufferAttribute(gritCol, 3));
-    const grit = new THREE.Points(gritGeo, new THREE.PointsMaterial({
+    titleGrit = new THREE.Points(gritGeo, new THREE.PointsMaterial({
       size: 22, vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false,
     }));
-    grit.frustumCulled = false;
-    root.add(grit);
+    titleGrit.frustumCulled = false;
+    root.add(titleGrit);
 
-    // 速度线：一圈从画面外射向中心的白色细线（冲刺感），挂在相机上
+    // 速度线（挂相机上）
     const NL = 72;
     const lp = new Float32Array(NL * 3 * 2);
     for (let i = 0; i < NL; i++) {
@@ -3899,20 +3967,28 @@ export function createRenderer(canvas) {
     }
     const lineGeo = new THREE.BufferGeometry();
     lineGeo.setAttribute('position', new THREE.BufferAttribute(lp, 3));
-    const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({
+    titleLines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({
       color: 0xfff0c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    lines.frustumCulled = false;
-    lines.renderOrder = 998;
-    lines.position.z = -260;     // 放在相机前方 260（相机朝向 -z）
-    camera.add(lines);
+    titleLines.frustumCulled = false;
+    titleLines.renderOrder = 998;
+    titleLines.position.z = -260;
+    camera.add(titleLines);
 
     titleRoot = root;
-    titleBlob = blob;
-    titleMouth = mouth;
-    titleEyes = eyes;
-    titleGrit = grit;
-    titleLines = lines;
+    titleForm = '';
+    buildTitleBody('coil', 0.3);
+  }
+
+  /** 每发开始/更换形状时按 titleCharge 里带的参数重建 */
+  function syncTitleLook(tc) {
+    const form = TITLE_FORMS.includes(tc.form) ? tc.form : 'coil';
+    const fresh = typeof tc.color === 'number' ? tc.color : 0.3;
+    if (form !== titleForm || Math.abs(fresh - titleColor) > 0.02) buildTitleBody(form, fresh);
+    // 'load' 和 'egg' 不长脸；其余都瞪着你
+    const hasFace = form !== 'load' && form !== 'egg' && (tc.lane === 'front' || tc.lane === 'low' || !tc.lane);
+    for (const e of titleEyes) e.visible = hasFace;
+    titleMouth.visible = form !== 'load' || true;
   }
 
   function updateTitleCharge(game, dt) {
@@ -3929,19 +4005,30 @@ export function createRenderer(canvas) {
       if (titleLight) titleLight.visible = false;
       return;
     }
+    syncTitleLook(tc);
 
     const t = tc.t ?? 0;                    // 距离「糊脸」还剩多少秒（负数 = 已经怼上了）
     const lead = Math.max(0, -t);
     const recoil = clamp01(tc.recoil ?? 0); // 怼上后镜头往后一撤
-    // 机位：抬头盯着隧道上方那口探井（谁从上面窜下来都躲不掉）
-    camera.position.set(Math.sin(time * 0.6) * 26, CENTER3 + 16, titleX);   // three y=+16 → sim y ≈ 474（与屎同高，正对怼过来）
+    const lane = tc.lane || 'front';
+    const hype = !!tc.hype;
+
+    // 机位：镜头盯着"这一发会从哪来"，被怼的瞬间不再自由漂
+    const shake = hype ? 0 : Math.min(1, lead);
+    camera.position.set(Math.sin(time * 0.6) * 26, CENTER3 + 16, titleX);
     camLookTarget.set(Math.sin(time * 0.5) * 10, CENTER3 + 4, titleX + 1500);
+    if (lane === 'left' || lane === 'right') {
+      // 横插：镜头往反方向蹭，眼睛先被拉过去，然后屎从侧面糊过来
+      const side = lane === 'left' ? 1 : -1;
+      camera.position.x += side * 34 * shake;
+      camLookTarget.x += side * 40 * shake;
+    }
     camLook.lerp(camLookTarget, 1 - Math.exp(-6 * dt));
     camera.lookAt(camLook);
     const camX = camera.position.z;         // three z = sim x
 
     // 镜头：一开始广角很紧，越逼近越拉广；怼上后瞬间甩开再收回
-    const fovTarget = (tc.hype ? 76 : 56) + Math.min(18, lead * 5.5) + recoil * 18;
+    const fovTarget = (hype ? 76 : 56) + Math.min(18, lead * 5.5) + recoil * 18;
     camera.fov = damp(camera.fov, fovTarget, 5, dt);
     camera.updateProjectionMatrix();
     if (recoil > 0.01) {
@@ -3949,21 +4036,51 @@ export function createRenderer(canvas) {
       camera.position.y += Math.cos(time * 47) * 12 * recoil;
     }
 
-    // 本体位置：越近越靠前，怼上时停在镜头前 60 单位（糊满屏）
-    const sx = camX + 430 + lead * TITLE_SPEED;   // 远处 cull 掉也无所谓：越近越大
-    titleRoot.position.set(0, -TITLE_Y, sx);
-    // 正对镜头（本体是沿 -z 拉长的一条尾巴，稍微转一点更像在俯冲）
-    titleRoot.rotation.set(Math.sin(time * 2.1) * (0.04 + lead * 0.16), 0, Math.sin(time * 1.7 + 1) * (0.05 + lead * 0.2));
-    // 冲刺时本体一路放大：远处是一坨，越近越占满画面（最后被 recoil 顶回去一点）
-    const k = (tc.hype ? 1.7 : 2.0) * (1 + Math.min(1.4, lead * 1.2)) * (1 - recoil * 0.55);
-    titleBlob.scale.setScalar(k);
+    // 本体位置：越近越靠前，怼上时停在镜头前（糊满屏）
+    const near = lane === 'front' ? 430 : lane === 'low' ? 300 : 520;
+    const sx = camX + near + lead * TITLE_SPEED;
+    let px = 0;                               // sim 坐标
+    let py = -TITLE_Y;
+    let yaw = 0;                              // 让本体前脸(+z)转向镜头
+    let roll = 0;
+    if (lane === 'left') {
+      // 从左边斜推过来：位置从画面左外侧扫向中线，本体仍朝镜头（一眼能认出是屎）
+      px = -(90 + lead * 430);
+      yaw = -0.55 - 0.35 * Math.min(1, lead);     // 略侧着，能看出"从侧面过来"
+      camera.position.x -= 18 * (1 - Math.min(1, lead));
+    } else if (lane === 'right') {
+      px = 90 + lead * 430;
+      yaw = 0.55 + 0.35 * Math.min(1, lead);
+      camera.position.x += 18 * (1 - Math.min(1, lead));
+    } else if (lane === 'low') {
+      py = -TITLE_Y + 90 + lead * 420;            // three y 下降 = sim y 变大 = 从洞底升上来
+      roll = Math.PI * 0.55;                      // 仰着脸冲上来
+      camera.position.y -= 14 * (1 - Math.min(1, lead));
+    }
+    titleRoot.position.set(tc.lane === 'left' || tc.lane === 'right' ? px : 0, py, sx);
+    const wob = Math.sin(time * 2.1) * (0.04 + lead * 0.16);
+    const wob2 = Math.sin(time * 1.7 + 1) * (0.05 + lead * 0.2);
+    if (tc.spin) {
+      titleRoot.rotation.set(wob + Math.sin(time * 3.1) * 0.5, yaw + Math.sin(time * 2.6) * 0.6, roll + wob2 + Math.sin(time * 2.2) * 0.5);
+    } else {
+      titleRoot.rotation.set(wob, yaw, roll + wob2);
+    }
+
+    // 冲刺时本体一路放大
+    const k = (hype ? 1.7 : 2.0) * (1 + Math.min(1.4, lead * 1.2)) * (1 - recoil * 0.55);
+    // 左右两发最后是"斜着糊过来"，本体小一档，别整块拍死在镜头上（体积感交给糊脸那一刻）
+    const sideK = (lane === 'left' || lane === 'right') ? 0.62 : lane === 'low' ? 1.25 : 1;
+    if (titleLump) titleLump.scale.setScalar(k * sideK);
     titleMouth.scale.set(150 * k, 150 * k, 30);
-    if (titleRoot.children[2]) titleRoot.children[2].scale.set(0.6 + Math.min(1.6, lead * 1.2), 0.6 + Math.min(1.6, lead * 1.2), 1);
-    // 眼睛：朝镜头看，越近瞪得越大
+    titleBeam.scale.set(0.6 + Math.min(1.6, lead * 1.2), 0.6 + Math.min(1.6, lead * 1.2), 1);
+    // 眼睛（长脸的形状才处理）
     for (const e of titleEyes) {
+      if (!e.visible) continue;
       e.scale.setScalar(k * (1 + recoil * 0.6));
       e.lookAt(camera.position);
-      e.position.z = 250;
+      e.position.z = 250 * k;
+      e.position.x = Math.sign(e.position.x || 1) * 88 * k;
+      e.position.y = 70 * k;
     }
     // 碎渣绕本体转
     const gp = titleGrit.geometry.attributes.position;
@@ -3988,13 +4105,13 @@ export function createRenderer(canvas) {
       scene.add(titleLight);
     }
     titleLight.visible = on;
-    titleLight.position.set(0, -TITLE_Y + 210, sx + 260);
-    titleLight.intensity = (tc.hype ? 3.4 : 2.2) * (1 + Math.min(1, lead));
+    titleLight.position.set(tc.lane === 'left' || tc.lane === 'right' ? px * 0.6 : 0, py + 210, sx + 260);
+    titleLight.intensity = (hype ? 3.4 : 2.2) * (1 + Math.min(1, lead));
     titleLight.distance = 2600;
     // 标题屎在雾里会糊成一片，冲刺时把雾往后推，糊完再还原
     if (!titleFogSaved) titleFogSaved = { near: scene.fog?.near ?? 0, far: scene.fog?.far ?? 0 };
     if (scene.fog && titleFogSaved) {
-      const push = tc.hype ? 1.6 : 1.5;
+      const push = hype ? 1.6 : 1.5;
       scene.fog.near = Math.max(titleFogSaved.near, 900);
       scene.fog.far = Math.max(titleFogSaved.far, 900) * push;
     }
