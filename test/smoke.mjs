@@ -2,14 +2,17 @@
 // 用法：node test/smoke.mjs
 import assert from 'node:assert/strict';
 import { createWorld, updateSim, hurtPlayer, rollUpgradeChoices, pickUpgrade, UPGRADES } from '../src/sim.js';
-import { LEVELS } from '../src/levels.js';
+import * as S from '../src/sim.js';
+import { LEVELS, SPRINT_LEVELS } from '../src/levels.js';
+import { QUIZ, rollQuiz, resetQuizHistory } from '../src/quiz.js';
 import { PHYS, TUNNEL } from '../src/config.js';
+import { createTitleAttract, ATTRACT_BEATS } from '../src/titleAttract.js';
 
 const DT = 1 / 60;
 const finite = (v) => Number.isFinite(v);
 
-function makeGame(levelIndex) {
-  const level = LEVELS[levelIndex];
+function makeGame(levelIndex, sprint = false) {
+  const level = sprint ? SPRINT_LEVELS[levelIndex] : LEVELS[levelIndex];
   const world = createWorld(level);
   return {
     scene: 'play', sceneT: 0, levelIndex, level, world, player: world.player,
@@ -17,7 +20,7 @@ function makeGame(levelIndex) {
     camTarget: { x: 0, y: 0, z: 0 },
     camera: { x: 0, y: 0, z: 0, shake: 0, zoom: 1 },
     events: [], stats: { eaten: 0, sprayedLiters: 0, maxCombo: 0, hits: 0, foodsByType: {} },
-    flags: { bossIntro: false, bossDown: false },
+    flags: { bossIntro: false, bossDown: false, quiz: false },
     result: null, dead: false, muted: false, quality: 'high',
   };
 }
@@ -25,7 +28,7 @@ function makeGame(levelIndex) {
 const KNOWN_EVENTS = new Set(['eat', 'combo', 'spray', 'sprayStart', 'sprayEnd', 'hurt', 'death',
   'rivalSpray', 'rivalEat', 'rivalFinish', 'bossIntro', 'bossPhase', 'bossHit', 'bossDrop',
   'toiletJet', 'bossDown', 'finish', 'flavor', 'breath',
-  'upgrade', 'briefTear', 'briefLost']);
+  'upgrade', 'briefTear', 'briefLost', 'quizCall', 'quizResult']);
 
 /** 3D 笨 bot：横向/纵向追最近的食物，粪能够就喷 */
 function botInput(game, spray = true) {
@@ -293,6 +296,366 @@ test('对手 AI 会向前游并吃食（10 秒推进 > 900px）', () => {
   const startX = rival.x;
   run(game, 10);
   assert.ok(rival.x - startX > 900, `对手 10 秒只走了 ${(rival.x - startX).toFixed(0)}px`);
+});
+
+/* ------------------------------ 下水道拷问 ------------------------------ */
+
+test('拷问：战役模式到进度点会挂起世界（quiz 标志 + quizCall 事件）', () => {
+  const game = makeGame(0);
+  const w = game.world;
+  let flagAt = -1;
+  let calls = 0;
+  for (let i = 0; i < 60 * 120; i++) {
+    if (game.dead) break;
+    game.world.player.hp = PHYS.HP_MAX;
+    game.dead = false;
+    updateSim(game, botInput(game, true), DT);
+    for (const ev of game.events) if (ev.type === 'quizCall') calls++;
+    game.events.length = 0;
+    if (game.flags.quiz !== false && flagAt < 0) flagAt = w.player.x;
+    // 模拟 main.js：看到标志就清掉（本测试只验证第一处触发）
+    if (flagAt >= 0) break;
+  }
+  assert.ok(flagAt > 0, '跑完一局都没触发拷问');
+  assert.strictEqual(calls, 1, `quizCall 应只发一次，实际 ${calls}`);
+  assert.ok(flagAt > w.finishX * 0.1 && flagAt < w.finishX * 0.6,
+    `第一个拷问点位置不对: x=${flagAt.toFixed(0)} finishX=${w.finishX}`);
+});
+
+test('拷问：冲刺模式也会弹（不会再被跳过）', () => {
+  const game = makeGame(0, true); // 冲刺关（sprint 模式）
+  let flagged = false;
+  for (let i = 0; i < 60 * 40; i++) {
+    if (game.dead || game.result) break;
+    game.world.player.hp = PHYS.HP_MAX;
+    updateSim(game, botInput(game, true), DT);
+    game.events.length = 0;
+    if (game.flags.quiz !== false) { flagged = true; break; }
+  }
+  assert.ok(flagged, '冲刺模式应该会触发拷问');
+});
+
+test('拷问：三种模式配额正确（战役 3 / 冲刺 2 / 教程 1）', () => {
+  assert.strictEqual(S.quizQuota(makeGame(0)), 3);
+  assert.strictEqual(S.quizQuota(makeGame(0, true)), 2);
+  const tut = makeGame(0);
+  tut.world.tutorial = true;
+  assert.strictEqual(S.quizQuota(tut), 1);
+});
+
+test('拷问：一关最多问 3 道，且会往前推进', () => {
+  const { QUIZ_PER_LEVEL } = S;
+  assert.strictEqual(QUIZ_PER_LEVEL, 3);
+  const game = makeGame(0);
+  let asked = 0;
+  for (let i = 0; i < 60 * 300; i++) {
+    if (game.dead || game.result) break;
+    game.world.player.hp = PHYS.HP_MAX;
+    updateSim(game, botInput(game, true), DT);
+    game.events.length = 0;
+    if (game.flags.quiz !== false) {
+      game.flags.quiz = false;
+      S.applyQuizChoice(game, { id: 't', yes: { fuel: 1 }, no: { fuel: -1 } }, 'yes');
+      asked++;
+    }
+  }
+  assert.strictEqual(asked, QUIZ_PER_LEVEL, `一关应问 ${QUIZ_PER_LEVEL} 道，实际 ${asked}`);
+});
+
+test('拷问：奖励/惩罚双向都生效，且不会一击打死', () => {
+  const game = makeGame(0);
+  const p = game.world.player;
+  p.fuel = 50; p.hp = 50;
+
+  // 承认：加粪能
+  S.applyQuizChoice(game, { id: 'a', yes: { fuel: 25, hp: 6 }, no: { fuel: -30, hp: -40 } }, 'yes');
+  assert.ok(p.fuel > 50 && p.fuel <= PHYS.FUEL_MAX, `加粪能失效: ${p.fuel}`);
+  assert.ok(p.hp > 50, `加血失效: ${p.hp}`);
+
+  // 不认：掉粪能 + 重罚血，但不能直接死
+  const f0 = p.fuel, h0 = p.hp;
+  S.applyQuizChoice(game, { id: 'b', yes: { fuel: 0 }, no: { fuel: -30, hp: -400 } }, 'no');
+  assert.ok(p.fuel < f0, `扣粪能失效: ${p.fuel} vs ${f0}`);
+  assert.ok(p.hp >= 1, `拷问把人打死了: hp=${p.hp}`);
+  assert.ok(!game.dead, '拷问不应触发死亡');
+  void h0;
+});
+
+test('拷问：粪能与血量不会越界', () => {
+  const game = makeGame(0);
+  const p = game.world.player;
+  const big = { fuel: 9999, hp: 9999 };
+  const small = { fuel: -9999, hp: -9999 };
+  S.applyQuizChoice(game, { id: 'c', yes: big, no: small }, 'yes');
+  assert.ok(p.fuel <= PHYS.FUEL_MAX + 1e-6, `粪能溢出: ${p.fuel}`);
+  assert.ok(p.hp <= PHYS.HP_MAX + 1e-6, `血量溢出: ${p.hp}`);
+  p.fuel = 0;
+  S.applyQuizChoice(game, { id: 'd', yes: big, no: small }, 'no');
+  assert.ok(p.fuel >= 0, `粪能变负: ${p.fuel}`);
+  assert.ok(p.hp >= 1, `血量低于 1: ${p.hp}`);
+});
+
+test('拷问：题库每题都四类结果齐全，且承认/不认都有奖励也有惩罚', () => {
+  assert.ok(QUIZ.length >= 10, `题库太薄: ${QUIZ.length}`);
+  const ids = new Set();
+  let yesGood = 0, yesBad = 0, noGood = 0, noBad = 0;
+  for (const q of QUIZ) {
+    assert.ok(!ids.has(q.id), `id 重复: ${q.id}`);
+    ids.add(q.id);
+    assert.ok(q.q && q.q.length > 6, `题面太短: ${q.id}`);
+    for (const side of ['yes', 'no']) {
+      const r = q[side];
+      assert.ok(r && typeof r.text === 'string', `${q.id}.${side} 缺 text`);
+      for (const k of ['fuel', 'hp', 'filth']) assert.ok(Number.isFinite(r[k] ?? 0), `${q.id}.${side}.${k} 非数字`);
+      // 总账：粪能 + 血 - 屎渍，>0 才算占到便宜
+      const score = (r.fuel ?? 0) + (r.hp ?? 0) - (r.filth ?? 0);
+      const good = score > 0;
+      if (side === 'yes') good ? yesGood++ : yesBad++;
+      else good ? noGood++ : noBad++;
+    }
+  }
+  assert.ok(yesGood > 0 && yesBad > 0, '「承认」不能永远是好结果');
+  assert.ok(noGood > 0 && noBad > 0, '「不认」不能永远是坏结果');
+});
+
+test('拷问：抽题会避开已出过的题', () => {
+  resetQuizHistory();
+  const seen = new Set();
+  for (let i = 0; i < QUIZ.length; i++) {
+    const q = rollQuiz();
+    assert.ok(q && !seen.has(q.id), `第 ${i + 1} 抽重复了: ${q?.id}`);
+    seen.add(q.id);
+  }
+  // 出完了会重新开始，不会返回 null
+  assert.ok(rollQuiz(), '题库出完后应能重开');
+  resetQuizHistory();
+});
+
+test('拷问：题库都与屎/如厕相关（守住选题方向）', () => {
+  // 关键词表：粪、屎、屁、马桶、坑、纸、擦、冲、蹲、拉、厕、成色、下水
+  const KEYS = ['屎', '粪', '屁', '马桶', '坑', '纸', '擦', '冲', '蹲', '拉', '厕', '成色', '下水'];
+  const off = [];
+  for (const q of QUIZ) {
+    const text = q.q + (q.followUp ? q.followUp.q : '');
+    if (!KEYS.some((k) => text.includes(k))) off.push(q.id);
+  }
+  assert.deepStrictEqual(off, [], `这些题跟屎没关系，需要换掉: ${off.join(', ')}`);
+});
+
+test('拷问：每道题都要够脏（至少含一个「过线」的脏点）', () => {
+  // 过线脏点：舌头/嘴/吃/嚼/吸/舔/喂别人/屁股/亲——光靠「闻」或「看」不合格
+  const HARD = ['舌头', '舔', '嘴', '吃', '嚼', '吸', '屁股', '亲嘴', '喂', '尝', '抠一下',
+    '屎', '粪', '大声说', '咽下去', '喝下去', '屁股', '擦掉', '擦干净', '抠出来'];
+  const soft = [];
+  for (const q of QUIZ) {
+    const text = q.q + (q.followUp ? q.followUp.q : '');
+    if (!HARD.some((k) => text.includes(k))) soft.push(q.id + ': ' + q.q);
+  }
+  assert.deepStrictEqual(soft, [], `这些题不够脏（低于「手抠+舔」基准）:\n  ${soft.join('\n  ')}`);
+});
+
+test('拷问：层叠追问承认后弹出，且不占拷问次数', () => {
+  const q = QUIZ.find((x) => x.followUp);
+  assert.ok(q, '题库里至少要有一道带追问的题');
+  const game = makeGame(0);
+  const w = game.world;
+  w.quizAsked = 0;
+
+  // 第一层承认 → silent 结算：不涨次数、不加分
+  const score0 = game.score;
+  S.applyQuizChoice(game, q, 'yes', { silent: true });
+  assert.strictEqual(w.quizAsked, 0, '追问第一层不该占用拷问次数');
+  assert.strictEqual(game.score, score0, '追问第一层不该额外加分');
+
+  // 追问本体正常结算 → 才记一次
+  S.applyQuizChoice(game, { ...q.followUp, id: q.id + '-2' }, 'no');
+  assert.strictEqual(w.quizAsked, 1, '追问结算后才记 1 次');
+  assert.ok(game.score > score0, '追问结算要加分');
+});
+
+test('拷问：特殊题（带追问）也要通过四类结果校验', () => {
+  for (const q of QUIZ) {
+    if (!q.followUp) continue;
+    const f = q.followUp;
+    assert.ok(f.q && f.q.length > 6, `${q.id} 的追问题面太短`);
+    for (const side of ['yes', 'no']) {
+      const r = f[side];
+      assert.ok(r && typeof r.text === 'string', `${q.id}.followUp.${side} 缺 text`);
+      for (const k of ['fuel', 'hp', 'filth']) assert.ok(Number.isFinite(r[k] ?? 0), `${q.id}.followUp.${side}.${k} 非数字`);
+    }
+  }
+});
+
+test('拷问：三种动作类型都有题（擦 / 按住 / 拖）', () => {
+  const kinds = new Set(QUIZ.filter((q) => q.action).map((q) => q.action.kind || 'wipe'));
+  for (const k of ['wipe', 'hold', 'drag']) {
+    assert.ok(kinds.has(k), `缺少「${k}」类动作题`);
+  }
+});
+
+test('拷问：动作题数据完整（有 need/时间/配色，且两种结果齐全）', () => {
+  const acts = QUIZ.filter((q) => q.action);
+  assert.ok(acts.length >= 5, `动作题太少: ${acts.length}`);
+  for (const q of acts) {
+    const a = q.action;
+    const kind = a.kind || 'wipe';
+    assert.ok(['wipe', 'hold', 'drag'].includes(kind), `${q.id} 未知的动作类型: ${kind}`);
+    assert.ok(a.time > 3 && a.time < 60, `${q.id}.time 不合理: ${a.time}`);
+    assert.ok(a.base, `${q.id} 缺底色`);
+    if (kind === 'wipe') {
+      assert.ok(a.need > 0 && a.need <= 1, `${q.id}.need 越界（wipe 应为 0~1 比例）: ${a.need}`);
+      assert.ok(a.paint, `${q.id} 缺污渍色`);
+      assert.ok(a.blobs > 0, `${q.id} 缺污渍数量`);
+    } else if (kind === 'hold') {
+      assert.ok(a.need > 0.5 && a.need < 15, `${q.id}.need 越界（hold 应为秒数）: ${a.need}`);
+    } else if (kind === 'drag') {
+      assert.ok(a.targetLabel, `${q.id} 缺拖拽目标名`);
+    }
+    for (const side of ['yes', 'no']) {
+      const r = q[side];
+      assert.ok(r && typeof r.text === 'string', `${q.id}.${side} 缺结果`);
+      for (const k of ['fuel', 'hp', 'filth']) assert.ok(Number.isFinite(r[k] ?? 0), `${q.id}.${side}.${k} 非数字`);
+    }
+  }
+  // 动作题不要求每题「做对就赚」——那会让玩家摸出「认真做就稳赢」的口诀。
+  // 但整体上做对的那边不能全线吃亏，否则玩家没理由动手。
+  const net = (r) => (r.fuel ?? 0) + (r.hp ?? 0) - (r.filth ?? 0);
+  const wins = acts.filter((q) => net(q.yes) > net(q.no)).length;
+  assert.ok(wins >= Math.ceil(acts.length / 2), `动作题做对的收益太差：${wins}/${acts.length} 道比做错划算`);
+});
+
+test('拷问：题库整体不能让玩家靠固定套路稳赢', () => {
+  const net = (r) => (r.fuel ?? 0) + (r.hp ?? 0) - (r.filth ?? 0);
+  let yesGood = 0, yesBad = 0, noGood = 0, noBad = 0;
+  for (const q of QUIZ) {
+    net(q.yes) > 0 ? yesGood++ : yesBad++;
+    net(q.no) > 0 ? noGood++ : noBad++;
+  }
+  // 两边都要既有赚又有亏，且任何一种"永远选 X"都不能是压倒性优势
+  assert.ok(yesGood > 0 && yesBad > 0, `承认不能永远占便宜: 赚${yesGood} 亏${yesBad}`);
+  assert.ok(noGood > 0 && noBad > 0, `不认不能永远赔本: 赚${noGood} 亏${noBad}`);
+  const yesRate = yesGood / QUIZ.length;
+  const noRate = noGood / QUIZ.length;
+  assert.ok(yesRate < 0.85 && noRate < 0.75, `存在稳赢套路: 承认赚钱比 ${yesRate.toFixed(2)}，不认赚钱比 ${noRate.toFixed(2)}`);
+});
+
+test('拷问：答题会记账（认了几次 / 赖了几次 / 净收益 / 最惨一道）', () => {
+  const game = makeGame(0);
+  game.stats = game.stats || {};
+  // 认一次赚的
+  S.applyQuizChoice(game, { id: 'g1', tag: '赚的', yes: { fuel: 30 }, no: { fuel: -10 } }, 'yes');
+  assert.strictEqual(game.stats.quiz.asked, 1);
+  assert.strictEqual(game.stats.quiz.yes, 1);
+  assert.strictEqual(game.stats.quiz.no, 0);
+  // 赖一次亏的
+  S.applyQuizChoice(game, { id: 'g2', tag: '亏的', yes: { fuel: 5 }, no: { fuel: -20, hp: -10, filth: 30 } }, 'no');
+  assert.strictEqual(game.stats.quiz.asked, 2);
+  assert.strictEqual(game.stats.quiz.no, 1);
+  assert.ok(game.stats.quiz.net < 0, `净收益应为负: ${game.stats.quiz.net}`);
+  assert.strictEqual(game.stats.quiz.worst.qid, 'g2', '最惨一道应记录亏最多的');
+  assert.strictEqual(game.stats.quiz.worst.tag, '亏的');
+});
+
+test('拷问：追问也记账，但只占一次拷问次数', () => {
+  const game = makeGame(0);
+  game.stats = game.stats || {};
+  game.world.quizAsked = 0;
+  const q = QUIZ.find((x) => x.followUp);
+  S.applyQuizChoice(game, q, 'yes', { silent: true });
+  S.applyQuizChoice(game, { ...q.followUp, id: q.id + '-2' }, 'no');
+  assert.strictEqual(game.stats.quiz.asked, 2, '两次选择都要记账');
+  assert.strictEqual(game.world.quizAsked, 1, '但只消耗一次拷问配额');
+});
+
+/* ------------------------------ 标题页开场演出 ------------------------------ */
+// 需求（用户 2026-11-25）：一进游戏就要炸 —— 一泡大屎冲过来糊观众一脸，再来第二发。
+function runAttract(api, seconds, dt = DT) {
+  const events = [];
+  for (let i = 0; i < Math.round(seconds / dt); i++) {
+    for (const e of api.update(dt)) events.push(e.kind);
+  }
+  return events;
+}
+
+test('开场演出：一进游戏 2 秒内就糊脸（不用等）', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin();
+  const ev = runAttract(a, 2.0);
+  assert.ok(ev.includes('impact'), `前 2 秒里必须出现 impact（糊脸），实际=${ev.join(',')}`);
+  assert.ok(a.state.counts.impact >= 1);
+});
+
+test('开场演出：糊脸之后标题砸下来 + 菜单出来', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin();
+  const ev = runAttract(a, 3.2);
+  const iImpact = ev.indexOf('impact');
+  assert.ok(iImpact >= 0, '要有 impact');
+  assert.ok(ev.indexOf('slam') > iImpact, '标题砸落必须在糊脸之后');
+  assert.ok(ev.indexOf('menu') > ev.indexOf('slam'), '菜单必须在标题落下之后');
+});
+
+test('开场演出：会接着再喷两发（糊观众一脸不止一次）', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin();
+  const ev = runAttract(a, 4);
+  assert.ok(ev.filter((k) => k === 'second').length >= 2, `4 秒内至少两发，实际=${ev.join(',')}`);
+});
+
+test('开场演出：停在标题页会一直循环喷（每 4~9 秒一发）', () => {
+  const a = createTitleAttract({ rand: () => 0.9 });
+  a.begin();
+  runAttract(a, 1.5);
+  const imp0 = a.state.counts.impact;
+  runAttract(a, 20);
+  const imp1 = a.state.counts.impact;
+  assert.ok(imp1 - imp0 >= 3, `20 秒内至少 3 次冲脸，实际 ${imp1 - imp0}`);
+});
+
+test('开场演出：玩家点开始后就收手（不会在进游戏还糊屏）', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin();
+  runAttract(a, 1.0);
+  a.dismiss();
+  const before = a.state.counts.impact;
+  runAttract(a, 3.2);          // 足够跑完当前这一发（糊脸→标题→菜单→两发补喷）
+  assert.strictEqual(a.state.counts.impact, before, 'dismiss 之后不应再出新的一发');
+  assert.strictEqual(a.state.charge.on, false, '3D 冲刺要关掉');
+});
+
+test('开场演出：?replay=1（已看过）直接高潮，1 秒内就能开玩', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin({ replay: true });
+  const ev = runAttract(a, 1.0);
+  assert.ok(ev.includes('slam'), '重进标题页要马上把标题亮出来');
+  assert.ok(a.state.t > 0.8, '重进后 1 秒内已经糊过脸（不是从头再冲一次）');
+  assert.strictEqual(a.state.charge.on, false, '不重放 3D 冲刺');
+});
+
+test('开场演出：reduce-motion 直接高潮，不播冲镜', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin({ reduce: true });
+  assert.strictEqual(a.state.charge.on, false);
+  assert.strictEqual(a.state.phase, 'hype');
+});
+
+test('开场演出：3D 冲刺参数 sanity（从远处冲到镜头、冲完退回）', () => {
+  const a = createTitleAttract({ rand: () => 0.5 });
+  a.begin();
+  let maxT = -99, sawOn = false;
+  for (let i = 0; i < 120; i++) {
+    a.update(DT);
+    const c = a.state.charge;
+    if (c.on) { sawOn = true; maxT = Math.max(maxT, c.t); }
+  }
+  assert.ok(sawOn, '要有 3D 冲刺段');
+  assert.ok(maxT <= 0.4, `冲刺必须在 t≈0 就怼到脸，实际峰值 t=${maxT.toFixed(2)}`);
+});
+
+test('开场演出：脚本里那句「有人要窜稀了」必须在（用户点名的梗）', () => {
+  const caps = ATTRACT_BEATS.filter((b) => b.kind === 'caption').map((b) => b.text);
+  assert.ok(caps.some((t) => t.includes('窜稀')), `台词=${caps.join(' / ')}`);
+  assert.ok(caps.some((t) => t.includes('砰')), '糊脸要有一声"砰"');
 });
 
 console.log(`\n${passed} 个用例通过${process.exitCode ? '（有失败）' : ''}`);

@@ -508,6 +508,131 @@ export function pickUpgrade(game, id) {
   return game.upgrades[id];
 }
 
+/* ------------------------------ 下水道拷问 ------------------------------ */
+/*
+ * 战役模式专属（冲刺模式不弹）。到进度点触发，弹窗期间 sim 冻结，
+ * 玩家二选一后由 applyQuizChoice 把结果写回 game.events。
+ * 题库与出题规则在 quiz.js，这里只负责「什么时候弹 / 怎么结算」。
+ */
+
+/** 每张图最多问几道（按关卡内进度平均分布） */
+export const QUIZ_PER_LEVEL = 3;
+
+/** 60 秒冲刺一局时间短，问少了不中断节奏，问多了只剩打扰 */
+export const QUIZ_PER_SPRINT = 2;
+
+/** 教学关要一步步带人学操作，只在快冲线时问一次当彩蛋 */
+export const QUIZ_PER_TUTORIAL = 1;
+
+/** 每个进度点 [起始, 结束] 外扩多少比例触发（避免正好卡在点上） */
+const QUIZ_BAND = 0.02;
+
+/** 本关的拷问配额（冲刺少一道，教程只问一次） */
+export function quizQuota(game) {
+  const w = game?.world;
+  if (!w) return QUIZ_PER_LEVEL;
+  if (w.tutorial) return QUIZ_PER_TUTORIAL;
+  if (w.sprint) return QUIZ_PER_SPRINT;
+  return QUIZ_PER_LEVEL;
+}
+
+/** 本局还没问过的进度点（0 起） */
+function quizNextIndex(game) {
+  const w = game.world;
+  if (!w) return -1;
+  if (!Number.isInteger(w.quizAsked)) w.quizAsked = 0;
+  // 教程和冲刺只有一个触发位置：问过就完事，否则会「触发点一直成立 → 连着弹」
+  if (w.tutorial || w.sprint) return w.quizAsked < quizQuota(game) ? 0 : -1;
+  const quota = quizQuota(game);
+  return w.quizAsked < quota ? w.quizAsked : -1;
+}
+
+/** 进度是否已进入第 i 个拷问点 */
+export function quizReached(game, i) {
+  const w = game.world;
+  if (!w || !(w.finishX > 0)) return false;
+  const quota = quizQuota(game);
+  // 教程关有一步步的引导要跟，前面插嘴会打乱节奏：只在最后一段（冲线前）问
+  const at = w.tutorial
+    ? w.finishX * 0.86
+    : ((i + 0.5) / quota) * w.finishX;
+  const band = w.finishX * QUIZ_BAND;
+  return w.player.x >= at - band;
+}
+
+/** 由 main.js 调：当前该问的是第几个拷问点，没有则 -1 */
+export function nextQuizIndex(game) {
+  const i = quizNextIndex(game);
+  if (i < 0 || !quizReached(game, i)) return -1;
+  return i;
+}
+
+/** 本关已经问过几道（HUD 显示） */
+export function quizAskedCount(game) {
+  return game?.world?.quizAsked || 0;
+}
+
+/** 玩家答完：把结果结算进玩家状态，并广播 quizResult 事件 */
+export function applyQuizChoice(game, question, choice, opts) {
+  const w = game.world;
+  if (!w || !question) return null;
+  const p = w.player;
+  const res = choice === 'yes' ? question.yes : question.no;
+  if (!res) return null;
+
+  const gains = { fuel: 0, hp: 0, filth: 0, score: 0 };
+  const before = { fuel: p.fuel, hp: p.hp };
+
+  if (res.fuel > 0) gains.fuel = Math.min(res.fuel, PHYS.FUEL_MAX - p.fuel);
+  if (res.fuel < 0) gains.fuel = Math.max(res.fuel, -p.fuel);
+  p.fuel = clamp(p.fuel + (res.fuel || 0), 0, PHYS.FUEL_MAX);
+  gains.fuel = p.fuel - before.fuel;
+
+  if (res.hp < 0 && p.hp + res.hp <= 0) {
+    // 拷问不直接打死人：最少留 1 血
+    gains.hp = 1 - p.hp;
+  } else {
+    gains.hp = (res.hp || 0) > 0
+      ? Math.min(res.hp, PHYS.HP_MAX - p.hp)
+      : Math.max(res.hp || 0, -p.hp + 1);
+  }
+  p.hp = clamp(p.hp + (res.hp || 0), 1, PHYS.HP_MAX);
+  if (p.hp < before.hp) p.hitFlash = 1;
+
+  gains.filth = res.filth || 0;
+
+  // 拷问记账：答了几道、认了几次、赖了几次、净赚/净亏多少（结算页要用）
+  if (!game.stats.quiz) game.stats.quiz = { asked: 0, yes: 0, no: 0, net: 0, worst: null };
+  const qs = game.stats.quiz;
+  qs.asked += 1;
+  if (choice === 'yes') qs.yes += 1; else qs.no += 1;
+  const net = gains.fuel + gains.hp - gains.filth;
+  qs.net += net;
+  if (!qs.worst || net < qs.worst.net) {
+    qs.worst = { qid: question.id, tag: question.tag || '', net };
+  }
+
+  // opts.silent：层叠追问的第一层——记账但不占拷问次数、不额外加分，
+  // 免得一关「问 3 道」变成「问 6 道」
+  if (!opts?.silent) {
+    w.quizAsked = (w.quizAsked || 0) + 1;
+    const bonus = 120;
+    game.score += bonus;
+    gains.score = bonus;
+  }
+  game.events.push({
+    type: 'quizResult',
+    qid: question.id,
+    choice,
+    res: gains,
+    splash: !!res.splash,
+    text: res.text || '',
+    silent: !!opts?.silent,
+    x: p.x, y: p.y, z: p.z,
+  });
+  return gains;
+}
+
 /* 泳姿手感修正（由 main.js 写入 game.settings.stroke；纯 sim 运行时默认 free） */
 const STROKE_MUL = {
   free:   { cruise: 1.05, lat: 1.00, vert: 1.00, spray: 1.00 },
@@ -523,7 +648,8 @@ export function updateSim(game, input, dt) {
   // 帧率无关：所有运动都用 dt 积分（固定步长 1/60 时最稳，但不依赖它）。
   input = input || {};
   if (!game.stats) game.stats = {};
-  if (!game.flags) game.flags = { bossIntro: false, bossDown: false };
+  if (!game.flags) game.flags = { bossIntro: false, bossDown: false, quiz: false };
+  if (game.flags.quiz === undefined) game.flags.quiz = false;
   game.player = w.player; // 保持 game.player 与 world.player 同引用
 
   w.elapsed += dt;
@@ -558,6 +684,16 @@ export function updateSim(game, input, dt) {
   sanitize(game);
 
   game.progress = clamp(w.player.x / w.finishX, 0, 1);
+
+  // 下水道拷问：所有模式都会问（战役 / 冲刺 / 教程），到一个进度点就挂起，
+  // main.js 看到 flags.quiz 就跳 quiz 场景。冲刺模式配额少一道。
+  if (!game.noQuiz && !w.finished && !game.dead && !game.flags.quiz) {
+    const qi = quizNextIndex(game);
+    if (qi >= 0 && quizReached(game, qi)) {
+      game.flags.quiz = qi;
+      game.events.push({ type: 'quizCall', index: qi, x: w.player.x, y: w.player.y, z: w.player.z });
+    }
+  }
 
   // 完赛判定
   if (!w.raceOver && w.player.x >= w.finishX) {
@@ -1615,6 +1751,13 @@ function finishRun(game, cause) {
         lost: !!w.player.briefLost,
         liters: Math.round(game.stats.sprayLiters ?? 0),
       },
+      quiz: game.stats.quiz ? {
+        asked: game.stats.quiz.asked,
+        yes: game.stats.quiz.yes,
+        no: game.stats.quiz.no,
+        net: Math.round(game.stats.quiz.net),
+        worst: game.stats.quiz.worst,
+      } : null,
     },
   };
   game.events.push({ type: 'finish', result: game.result });

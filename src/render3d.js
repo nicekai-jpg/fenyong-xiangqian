@@ -3791,6 +3791,215 @@ export function createRenderer(canvas) {
     }
   }
 
+  /* ==========================================================================
+   * TITLE CHARGE —— 标题页 3D 演出：一泡大屎朝镜头冲过来
+   * 只读 game.titleCharge（main 每帧写入的纯数值），不碰玩法状态。
+   * 坐标就是 sim 坐标（x 前进 / y 向下 / z 左右），位置用 (sim.z, -sim.y, sim.x)。
+   * ======================================================================== */
+  const TITLE_SPEED = 1150;        // sim 单位/秒，约 2 秒从隧道深处怼到脸上
+  const TITLE_Y = MIDY - 150;      // 屎的本体中心：对准标题下方那片空白（屏幕中部偏上）
+  let titleRoot = null;
+  let titleBlob = null;
+  let titleMouth = null;
+  let titleEyes = [];
+  let titleLines = null;
+  let titleGrit = null;
+  let titleLight = null;
+  let titleFogSaved = null;
+
+  function buildTitleCharge() {
+    const root = new THREE.Group();
+    root.visible = false;
+    scene.add(root);
+
+    // 炮口：一团正在往外顶的褐色圆盘（屎是从这里窜出来的）
+    const mouth = new THREE.Mesh(geoSph(), new THREE.MeshLambertMaterial({ color: 0x3a2a12, emissive: 0x140d05 }));
+    mouth.scale.set(150, 150, 30);
+    root.add(mouth);
+
+    // 一束从本体射向镜头的屎柱（保证"窜"能看见，不管机位在哪）
+    const beamGeo = new THREE.CylinderGeometry(46, 18, 700, 10, 1, true);
+    beamGeo.rotateX(Math.PI / 2);          // 圆柱轴转到 +z（朝镜头）
+    const beam = new THREE.Mesh(beamGeo, new THREE.MeshLambertMaterial({
+      color: 0x4a3812, emissive: 0x241a08, flatShading: true, transparent: true, opacity: 0.96,
+    }));
+    beam.position.set(0, 0, 380);
+    root.add(beam);
+
+    // 巨屎本体：一串球体合并成一个 mesh（越靠近镜头越大，像被喷出来的一坨）
+    const kit = createKit();
+    const browns = [0x3b2d13, 0x2f2510, 0x43340f, 0x2a220d, 0x352707, 0x4a3812];
+    for (let i = 0; i < 18; i++) {
+      const a = i * 2.399;
+      const r = 20 + i * 13;
+      const rr = i === 0 ? 0 : 34 + (i % 4) * 16;
+      kit.add(geoIco(), M(
+        Math.cos(a) * rr, Math.sin(a * 1.7) * rr * 0.7, -r,
+        a * 0.8, a * 1.4, a * 0.5,
+        46 + (i % 4) * 14, 40 + (i % 3) * 12, 40 + (i % 5) * 12,
+      ), browns[i % browns.length]);
+    }
+    // 自发光一点，保证在昏暗的隧道里也能"扑脸"（Lambert 只吃环境光的话会黑成一坨）
+    const blob = kit.build(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x6a5424, emissiveIntensity: 1.0 }));
+    root.add(blob);
+
+    // 一张脸：一双瞪到极限的白眼（还有血丝红圈）+ 黑瞳 + 往下压的怒气眉
+    const eyeW = new THREE.MeshBasicMaterial({ color: 0xfff8ea });
+    const eyeB = new THREE.MeshBasicMaterial({ color: 0x080503 });
+    const eyeR = new THREE.MeshBasicMaterial({ color: 0x8e1a10 });
+    const browM = new THREE.MeshLambertMaterial({ color: 0x1a1208, emissive: 0x0a0702 });
+    const eyes = [];
+    for (const side of [-1, 1]) {
+      const g = new THREE.Group();
+      const rim = new THREE.Mesh(geoSph(), eyeR);
+      rim.scale.set(74, 82, 18);
+      g.add(rim);
+      const w = new THREE.Mesh(geoSph(), eyeW);
+      w.scale.set(66, 74, 24);
+      g.add(w);
+      const b = new THREE.Mesh(geoSph(), eyeB);
+      b.position.set(0, 0, 18);
+      b.scale.set(26, 30, 12);
+      g.add(b);
+      // 怒气眉：斜着压在眼睛上面
+      const brow = new THREE.Mesh(geoBox(), browM);
+      brow.position.set(0, 62, 16);
+      brow.scale.set(100, 20, 18);
+      brow.rotation.z = side * -0.42;
+      g.add(brow);
+      g.position.set(side * 88, 70, 250);
+      root.add(g);
+      eyes.push(g);
+    }
+
+    // 碎渣：绕本体乱飞的小石粒
+    const NG = 90;
+    const gritGeo = new THREE.BufferGeometry();
+    gritGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NG * 3), 3));
+    const gritCol = new Float32Array(NG * 3);
+    for (let i = 0; i < NG; i++) {
+      const c = new THREE.Color(i % 4 === 0 ? 0x7a6a20 : i % 3 === 0 ? 0x4a3812 : 0x241c0a);
+      gritCol.set([c.r, c.g, c.b], i * 3);
+    }
+    gritGeo.setAttribute('color', new THREE.BufferAttribute(gritCol, 3));
+    const grit = new THREE.Points(gritGeo, new THREE.PointsMaterial({
+      size: 22, vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false,
+    }));
+    grit.frustumCulled = false;
+    root.add(grit);
+
+    // 速度线：一圈从画面外射向中心的白色细线（冲刺感），挂在相机上
+    const NL = 72;
+    const lp = new Float32Array(NL * 3 * 2);
+    for (let i = 0; i < NL; i++) {
+      const a = (i / NL) * Math.PI * 2 + (i % 5) * 0.13;
+      const r = 240 + ((i * 61) % 300);
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      lp.set([x, y, 0, x, y, 300], i * 6);
+    }
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+    const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({
+      color: 0xfff0c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    lines.frustumCulled = false;
+    lines.renderOrder = 998;
+    lines.position.z = -260;     // 放在相机前方 260（相机朝向 -z）
+    camera.add(lines);
+
+    titleRoot = root;
+    titleBlob = blob;
+    titleMouth = mouth;
+    titleEyes = eyes;
+    titleGrit = grit;
+    titleLines = lines;
+  }
+
+  function updateTitleCharge(game, dt) {
+    const tc = game.titleCharge;
+    const on = !!(tc && tc.on);
+    if (on && !titleRoot) buildTitleCharge();
+    if (!titleRoot) return;
+    titleRoot.visible = on;
+    titleLines.visible = on;
+    if (!on) {
+      camera.fov = damp(camera.fov, TUNNEL.FOV - 4, 3, dt);   // 糊完之后镜头稳住（略广角），标题就位
+      camera.updateProjectionMatrix();
+      if (titleFogSaved && scene.fog) { scene.fog.near = titleFogSaved.near; scene.fog.far = titleFogSaved.far; titleFogSaved = null; }
+      if (titleLight) titleLight.visible = false;
+      return;
+    }
+
+    const t = tc.t ?? 0;                    // 距离「糊脸」还剩多少秒（负数 = 已经怼上了）
+    const lead = Math.max(0, -t);
+    const recoil = clamp01(tc.recoil ?? 0); // 怼上后镜头往后一撤
+    // 机位：抬头盯着隧道上方那口探井（谁从上面窜下来都躲不掉）
+    camera.position.set(Math.sin(time * 0.6) * 26, CENTER3 + 16, titleX);   // three y=+16 → sim y ≈ 474（与屎同高，正对怼过来）
+    camLookTarget.set(Math.sin(time * 0.5) * 10, CENTER3 + 4, titleX + 1500);
+    camLook.lerp(camLookTarget, 1 - Math.exp(-6 * dt));
+    camera.lookAt(camLook);
+    const camX = camera.position.z;         // three z = sim x
+
+    // 镜头：一开始广角很紧，越逼近越拉广；怼上后瞬间甩开再收回
+    const fovTarget = (tc.hype ? 76 : 56) + Math.min(18, lead * 5.5) + recoil * 18;
+    camera.fov = damp(camera.fov, fovTarget, 5, dt);
+    camera.updateProjectionMatrix();
+    if (recoil > 0.01) {
+      camera.position.x += Math.sin(time * 53) * 16 * recoil;
+      camera.position.y += Math.cos(time * 47) * 12 * recoil;
+    }
+
+    // 本体位置：越近越靠前，怼上时停在镜头前 60 单位（糊满屏）
+    const sx = camX + 430 + lead * TITLE_SPEED;   // 远处 cull 掉也无所谓：越近越大
+    titleRoot.position.set(0, -TITLE_Y, sx);
+    // 正对镜头（本体是沿 -z 拉长的一条尾巴，稍微转一点更像在俯冲）
+    titleRoot.rotation.set(Math.sin(time * 2.1) * (0.04 + lead * 0.16), 0, Math.sin(time * 1.7 + 1) * (0.05 + lead * 0.2));
+    // 冲刺时本体一路放大：远处是一坨，越近越占满画面（最后被 recoil 顶回去一点）
+    const k = (tc.hype ? 1.7 : 2.0) * (1 + Math.min(1.4, lead * 1.2)) * (1 - recoil * 0.55);
+    titleBlob.scale.setScalar(k);
+    titleMouth.scale.set(150 * k, 150 * k, 30);
+    if (titleRoot.children[2]) titleRoot.children[2].scale.set(0.6 + Math.min(1.6, lead * 1.2), 0.6 + Math.min(1.6, lead * 1.2), 1);
+    // 眼睛：朝镜头看，越近瞪得越大
+    for (const e of titleEyes) {
+      e.scale.setScalar(k * (1 + recoil * 0.6));
+      e.lookAt(camera.position);
+      e.position.z = 250;
+    }
+    // 碎渣绕本体转
+    const gp = titleGrit.geometry.attributes.position;
+    for (let i = 0; i < 90; i++) {
+      const a = i * 2.4 + time * (1.4 + lead * 2);
+      const r = 90 + (i % 7) * 34;
+      gp.setXYZ(i, Math.cos(a) * r, Math.sin(a * 1.3) * r * 0.7, -60 - (i % 12) * 30);
+    }
+    gp.needsUpdate = true;
+    // 速度线：冲刺段最亮，糊上后淡掉
+    titleLines.material.opacity = clamp01(lead / 0.5) * 0.6 + recoil * 0.15;
+    const arr = titleLines.geometry.attributes.position.array;
+    const travel = (time * 900) % 300;
+    for (let i = 0; i < 72; i++) {
+      arr[i * 6 + 2] = -travel;
+      arr[i * 6 + 5] = 300 - travel;
+    }
+    titleLines.geometry.attributes.position.needsUpdate = true;
+    // 给标题屎打一盏跟拍的补光：池子的灯是按隧道装饰摆的，照不到主角
+    if (!titleLight) {
+      titleLight = new THREE.PointLight(0xffe6b0, 0, 2600, 1.2);
+      scene.add(titleLight);
+    }
+    titleLight.visible = on;
+    titleLight.position.set(0, -TITLE_Y + 210, sx + 260);
+    titleLight.intensity = (tc.hype ? 3.4 : 2.2) * (1 + Math.min(1, lead));
+    titleLight.distance = 2600;
+    // 标题屎在雾里会糊成一片，冲刺时把雾往后推，糊完再还原
+    if (!titleFogSaved) titleFogSaved = { near: scene.fog?.near ?? 0, far: scene.fog?.far ?? 0 };
+    if (scene.fog && titleFogSaved) {
+      const push = tc.hype ? 1.6 : 1.5;
+      scene.fog.near = Math.max(titleFogSaved.near, 900);
+      scene.fog.far = Math.max(titleFogSaved.far, 900) * push;
+    }
+  }
+
   /* --------------------------------- reset --------------------------------- */
   function reset(game) {
     gameRef = game || gameRef;
@@ -3874,16 +4083,17 @@ export function createRenderer(canvas) {
       glowGeo.setDrawRange(0, 0);
       if (bossModel) bossModel.group.visible = false;
       for (const m of rivalModels) { m.model.group.visible = false; m.tag.visible = false; }
-      if (custom) updateCustomize(game, dt);
-      else {
+      if (custom) {
         previewRoot.visible = false;
         previewLight.visible = false;
         rimLight.intensity = 2.0;
         updateCamera(game, dt);
       }
+      if (!custom) updateTitleCharge(game, dt);
     } else {
       if (previewRoot.visible) previewRoot.visible = false;
       if (previewLight.visible) previewLight.visible = false;
+      if (titleLines) titleLines.visible = false;
       rimLight.intensity = 2.0;
       updateCamera(game, dt);
       updatePlayer(game, dt);

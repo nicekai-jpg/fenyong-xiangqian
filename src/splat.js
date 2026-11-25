@@ -21,6 +21,8 @@ export function createSplat(canvas) {
   let flashHue = 60;
   let flashColor = null;
   let flashCount = 0;
+  const films = [];            // 整屏脏膜（怼脸时糊住视线）
+  const streamHits = [];
 
   function rnd(a = 0, b = 1) { return a + Math.random() * (b - a); }
   function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -107,6 +109,41 @@ export function createSplat(canvas) {
   }
 
   /** 把 sim 事件变成屏幕污渍 */
+  /** 射向镜头的一坨：从 (x,y) 出发一条喷流落到屏幕上炸开（标题页演出用） */
+  function stream(fromX, fromY, toX, toY, power = 1) {
+    streamHits.push({ fromX, fromY, toX, toY, t: 0, power });
+    dirty = true;
+  }
+
+  /** 糊观众一脸：全屏泼，连屎带渣带蛆（power 0..1） */
+  function faceFull(power = 1) {
+    const p = Math.max(0.2, Math.min(1.4, power));
+    // 怼在镜头正中间的一大坨（观众第一眼看到的就是它）
+    spawn(W * (0.42 + Math.random() * 0.16), H * (0.34 + Math.random() * 0.3), 7 + p * 5);
+    spawn(W * (0.18 + Math.random() * 0.12), H * (0.55 + Math.random() * 0.2), 4.5 + p * 3);
+    // 远景/近景交错的一圈大块
+    for (let i = 0; i < 8; i++) {
+      spawn(rnd(0.08, 0.92) * W, rnd(0.1, 0.9) * H, rnd(3.4, 6.2) * (0.7 + p * 0.5));
+    }
+    // 四条边各糊一条厚的（像被怼脸之后整块贴在镜头上）
+    for (let i = 0; i < 10; i++) {
+      const side = i % 4;
+      const x = side === 0 ? rnd(0, 0.1) * W : side === 1 ? rnd(0.9, 1) * W : rnd(0, 1) * W;
+      const y = side === 2 ? rnd(0, 0.08) * H : side === 3 ? rnd(0.92, 1) * H : rnd(0, 1) * H;
+      spawn(x, y, rnd(4.2, 6.6));
+    }
+    // 从上往下淌的几条粗流
+    for (let i = 0; i < 5; i++) spawn(rnd(0.12, 0.88) * W, rnd(-70, 30), rnd(3.4, 5.2));
+    // 散落的小溅点（画面别太空）
+    for (let i = 0; i < 12; i++) spawn(rnd(0.03, 0.97) * W, rnd(0.03, 0.97) * H, rnd(0.8, 1.8));
+    // 整屏一层"被糊住"的脏膜：怼脸那下不是闪光，是视线被挡住了（2.2 秒化开）
+    films.length = 0;
+    films.push({ t: 0, life: 2.2, a: 0.62 * Math.min(1, p + 0.2), seed: Math.random() * 997 });
+    flash = 1; flashCount++;
+    flashColor = 'rgba(96,72,20,';
+    dirty = true;
+  }
+
   function event(ev, game) {
     if (!ev || !game) return;
     switch (ev.type) {
@@ -162,20 +199,34 @@ export function createSplat(canvas) {
   }
 
   function update(game, dt) {
+    if (streamHits.length) {
+      for (const h of streamHits) h.t += dt;
+      while (streamHits.length && streamHits[0].t > 0.34) streamHits.shift();
+      dirty = true;
+    }
     time += dt;
+    if (films.length) {
+      for (const f of films) f.t += dt;
+      while (films.length && films[0].t > films[0].life) films.shift();
+      dirty = true;
+    }
     sprayHeat = Math.max(0, sprayHeat - dt * 0.6);
     if (flash > 0) { flash = Math.max(0, flash - dt * 8); dirty = true; }
-    if (flash > 0 || (!lowQuality && splats.length)) dirty = true;
     const player = game?.player;
     const spraying = !!player?.spraying;
 
-    if (splats.length === 0 && !spraying && flash <= 0) {
+    if (splats.length === 0 && !spraying && !streamHits.length && !films.length) {
       if (dirty) { ctx.clearRect(0, 0, W, H); dirty = false; }
       return;
     }
-    dirty = true;
+    // 这一帧要重画了：先清屏（清完立刻把 dirty 复位——它只表示「canvas 内容已过期」，
+    // 不是「这一帧要不要画」。污渍会下滑/变干/拉丝，所以每帧都重画一遍。）
+    dirty = false;
     ctx.clearRect(0, 0, W, H);
+    // 先铺脏膜（在屎块下面）：整屏泛黄褐 + 一抹抹擦不干净的手印
+    for (const f of films) drawFilm(ctx, f);
     if (flash > 0) drawFlash(ctx, flash, flashHue, flashColor);
+    if (streamHits.length) drawStream(ctx);
     if (!lowQuality) drawLensDirt(ctx, spraying, player, dt);
 
     for (let i = splats.length - 1; i >= 0; i--) {
@@ -201,7 +252,9 @@ export function createSplat(canvas) {
         st.len += st.grow * dt * 0.6;
       }
     }
+    dirty = false;
   }
+
 
   function blobPath(c, s) {
     c.beginPath();
@@ -268,7 +321,15 @@ export function createSplat(canvas) {
       c.ellipse(s.x + b.dx, s.y + b.dy + b.r * 0.08, b.r * 1.14, b.r * 1.02, (b.dx + b.dy) * 0.01, 0, Math.PI * 2);
       c.fill();
     }
+    // 1.5) 湿哒哒的边缘：先铺一圈偏亮的湿光（让污渍在暗背景上也看得清）
+    c.globalAlpha = alpha * 0.5 * (1 - dryK);
+    c.fillStyle = 'rgba(150,132,64,0.55)';
+    blobPath(c, s);
+    c.strokeStyle = 'rgba(150,132,64,0.55)';
+    c.lineWidth = Math.max(2, s.base * 0.035);
+    c.stroke();
     // 2) 主体（所有圆一次填充，避免出现“咖啡杯圈”）
+    c.globalAlpha = alpha;
     c.fillStyle = bodyColor;
     blobPath(c, s);
     c.fill();
@@ -374,6 +435,75 @@ export function createSplat(canvas) {
   }
 
   /** 整屏冲击闪：爆发瞬间刷一下（彩色/受伤红），往往只要 100~150ms */
+  /** 整屏脏膜：黄褐色一片 + 几道抹痕，随时间化开 */
+  function drawFilm(c, f) {
+    const k = clamp01(f.t / f.life);
+    const a = f.a * Math.pow(1 - k, 1.6);
+    if (a <= 0.002) return;
+    c.save();
+    const g = c.createRadialGradient(W * 0.46, H * 0.44, H * 0.05, W * 0.5, H * 0.5, H * 0.92);
+    g.addColorStop(0, `rgba(52,42,14,${(a * 0.55).toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(38,30,10,${(a * 0.8).toFixed(3)})`);
+    g.addColorStop(1, `rgba(14,10,4,${(a * 1.0).toFixed(3)})`);
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    // 抹痕：几道斜向的半透明脏条（像被人用手背抹了一把）
+    c.globalAlpha = a * 0.5;
+    c.strokeStyle = 'rgba(30,24,8,0.9)';
+    c.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      const y0 = H * (0.12 + i * 0.19) + Math.sin(f.seed + i) * 40;
+      c.lineWidth = 30 + i * 8;
+      c.beginPath();
+      c.moveTo(-40, y0);
+      c.bezierCurveTo(W * 0.3, y0 + 60 * Math.sin(f.seed + i), W * 0.7, y0 - 50, W + 40, y0 + 30);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
+  /** 冲向镜头的一股屎（0.34 秒，越过屏幕后消失；糊脸那一下由 faceFull 接管） */
+  function drawStream(c) {
+    c.save();
+    for (const h of streamHits) {
+      const k = clamp01(h.t / 0.34);
+      const u = k * k;
+      const x = h.fromX + (h.toX - h.fromX) * u;
+      const y = h.fromY + (h.toY - h.fromY) * u;
+      const w = (18 + 60 * k) * h.power;
+      const a = 1 - k * 0.55;
+      // 主体
+      c.globalAlpha = a * 0.9;
+      c.strokeStyle = '#2e2410';
+      c.lineWidth = w;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(h.fromX, h.fromY);
+      const mx = (h.fromX + x) / 2 + Math.sin(time * 30 + h.power) * 30;
+      const my = (h.fromY + y) / 2 + Math.cos(time * 24) * 30;
+      c.quadraticCurveTo(mx, my, x, y);
+      c.stroke();
+      // 亮边 + 渣
+      c.globalAlpha = a * 0.5;
+      c.strokeStyle = '#5a4a18';
+      c.lineWidth = Math.max(2, w * 0.22);
+      c.stroke();
+      c.fillStyle = '#1c1608';
+      for (let i = 0; i < 5; i++) {
+        const q = (k * (1 + i * 0.2)) % 1;
+        const bx = h.fromX + (h.toX - h.fromX) * q + Math.sin(i * 2.1 + time * 12) * 60;
+        const by = h.fromY + (h.toY - h.fromY) * q + Math.cos(i * 1.7 + time * 9) * 60;
+        c.beginPath();
+        c.arc(bx, by, 5 + i * 3, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
   function drawFlash(c, k, hue, override) {
     c.save();
     const cx = W / 2, cy = H / 2;
@@ -392,6 +522,8 @@ export function createSplat(canvas) {
     c.beginPath();
     c.arc(cx, cy, 90 + (1 - k) * 160, 0, Math.PI * 2);
     c.fill();
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
     c.restore();
   }
 
@@ -441,11 +573,16 @@ export function createSplat(canvas) {
 
   return {
     event,
+    faceFull,
+    stream,
+    get streaming() { return streamHits.length; },
     update,
-    reset() { splats = []; sprayHeat = 0; flash = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
+    reset() { splats = []; films.length = 0; sprayHeat = 0; flash = 0; streamHits.length = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
     clear() { this.reset(); },
     setQuality(q) { lowQuality = q === 'low'; },
     get count() { return splats.length; },
+    get items() { return splats; },
+    get film() { return films.length ? films[0].a * Math.pow(1 - films[0].t / films[0].life, 1.6) : 0; },
     get heat() { return sprayHeat; },
     get flash() { return flash; },
     get flashCount() { return flashCount; },

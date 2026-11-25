@@ -1477,6 +1477,35 @@ export function createAudio() {
     }
   }
 
+  /* ---- 下水道拷问：一张嘴从水里冒出来 / 答完被吐一脸 ---- */
+  function quizOpenSfx(ev, t) {
+    // 气泡咕嘟 + 深水下的闷响，配合 DOM 里那张嘴浮现
+    noise(t, sfxBus, 0.5, { type: 'lowpass', freq: 420, freqTo: 160, q: 0.9, peak: 0.14, attack: 0.06, release: 0.4 });
+    subBoom(t, sfxBus, 90, 42, 0.6, 0.16, 1.2);
+    for (let i = 0; i < 4; i++) {
+      const tt = t + 0.05 + i * 0.08;
+      tone(tt, sfxBus, mtof(52 + (i % 3) * 7), 0.12, {
+        type: 'sine', peak: 0.05, attack: 0.005, release: 0.1, glideTo: mtof(70 + (i % 3) * 7),
+      });
+    }
+  }
+
+  function quizResultSfx(ev, t) {
+    const good = (ev.res?.fuel ?? 0) > 0 || (ev.res?.hp ?? 0) > 0;
+    if (good) {
+      // 赏你一口：上行三连音 + 亮钟
+      const root = 72;
+      [0, 4, 7, 12].forEach((d, i) => {
+        bellVoice(t + i * 0.07, sfxBus, mtof(root + d), 0.7, 0.055);
+      });
+      tone(t + 0.28, sfxBus, mtof(root + 12), 0.3, { type: 'sine', peak: 0.035, attack: 0.005, release: 0.25 });
+    } else {
+      // 喷一脸：暴力噪声 + 低频砸
+      noise(t, sfxBus, 0.45, { type: 'bandpass', freq: 1800, freqTo: 420, q: 1.1, peak: 0.22, attack: 0.005, release: 0.38 });
+      subBoom(t, sfxBus, 120, 40, 0.5, 0.2, 1.6);
+    }
+  }
+
   function flavorSfx(ev, t) {
     const txt = String(ev.text || '');
     let h = 0;
@@ -1484,6 +1513,21 @@ export function createAudio() {
     const f = mtof(76 + h * 2);
     bellVoice(t, sfxBus, f, 0.9, 0.04);
     tone(t, sfxBus, f * 1.5, 0.2, { type: 'sine', peak: 0.02, attack: 0.005, release: 0.16 });
+  }
+
+  /** 标题页：远处井盖「咕嘟」酝酿（1 秒渐强） */
+  function titleRumbleSfx(ev, t) {
+    const dur = Math.max(0.3, Number(ev && ev.dur) || 1.2);
+    noise(t, sfxBus, dur, { type: 'lowpass', freq: 220, freqTo: 520, q: 0.9, peak: 0.1, attack: dur * 0.7, release: dur * 0.3 });
+    subBoom(t, heavyDest(), 46, 30, dur, 0.08, 1.0);
+  }
+
+  /** 标题页：窜稀扑面 —— 低频爆 + 呼啸 + 湿漉漉的溅射 */
+  function titleBlastSfx(ev, t) {
+    const p = clamp(Number(ev && ev.power) || 1, 0, 1.6);
+    subBoom(t, heavyDest(), 140, 28, 0.75, 0.3 * p, 2.0);
+    noise(t, sfxBus, 0.9, { type: 'bandpass', freq: 2600, freqTo: 320, q: 0.7, peak: 0.26 * p, attack: 0.004, release: 0.8 });
+    noise(t + 0.18, sfxBus, 0.5, { type: 'lowpass', freq: 900, freqTo: 180, q: 1.4, peak: 0.14 * p, attack: 0.01, release: 0.45 });
   }
 
   function playEvent(ev) {
@@ -1563,6 +1607,18 @@ export function createAudio() {
           break;
         case 'flavor':
           if (rateOk('flavor', 0.35) && sfxGuard()) flavorSfx(ev, t);
+          break;
+        case 'quizOpen':
+          if (sfxGuard()) quizOpenSfx(ev, t);
+          break;
+        case 'quizResult':
+          if (sfxGuard()) quizResultSfx(ev, t);
+          break;
+        case 'titleRumble':
+          if (sfxGuard()) titleRumbleSfx(ev, t);
+          break;
+        case 'titleBlast':
+          if (sfxGuard()) titleBlastSfx(ev, t);
           break;
         default:
           break; // 容忍未知事件

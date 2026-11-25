@@ -518,6 +518,16 @@ html, body {
   gap: calc(var(--u) * 11);
   animation: riseIn .9s .16s cubic-bezier(.2, .7, .2, 1) both;
 }
+/* 开场演出期间先藏起来（等标题砸下来再浮出） */
+.screen-title .boot-hidden { opacity: 0; animation: none !important; pointer-events: none; }
+.screen-title.is-slammed .boot-hidden { opacity: 1; }
+.screen-title.is-slammed .title-menu.boot-hidden { animation: riseIn .5s .18s cubic-bezier(.2, .7, .2, 1) both; }
+.screen-title.is-slammed .title-side.boot-hidden { animation: riseIn .6s .26s cubic-bezier(.2, .7, .2, 1) both; }
+.screen-title .title-menu .btn { padding: calc(var(--u) * 11) calc(var(--u) * 26) calc(var(--u) * 10); }
+.screen-title .title-menu .btn-lg { padding: calc(var(--u) * 13) calc(var(--u) * 30) calc(var(--u) * 12); }
+.screen-title .title-menu .btn-main { font-size: calc(var(--u) * 19); }
+.screen-title .title-menu .btn-lg .btn-main { font-size: calc(var(--u) * 23); }
+.screen-title .title-menu .btn-sub { font-size: calc(var(--u) * 9.5); }
 .menu-note {
   margin-top: calc(var(--u) * 8);
   font-size: calc(var(--u) * 11);
@@ -557,6 +567,201 @@ html, body {
   color: rgba(255, 215, 106, .038);
   pointer-events: none;
   user-select: none;
+}
+
+
+/* ---- 标题页版面（2026-11-25 重排：标题压低、菜单一行、右侧统计挪到右上） ---- */
+.screen-title .title-hero { left: calc(var(--u) * 96); top: calc(var(--u) * 150); }
+.screen-title .game-title { font-size: calc(var(--u) * 124); margin-top: calc(var(--u) * 10); }
+.screen-title .title-kicker { font-size: calc(var(--u) * 14); }
+.screen-title .title-en { font-size: calc(var(--u) * 19); letter-spacing: .42em; }
+.screen-title .title-tagline { margin-top: calc(var(--u) * 10); font-size: calc(var(--u) * 15); }
+
+.screen-title .title-menu {
+  left: calc(var(--u) * 96);
+  bottom: calc(var(--u) * 58);
+  width: calc(var(--u) * 492);
+  gap: calc(var(--u) * 8);
+}
+.screen-title .title-menu .btn {
+  padding: calc(var(--u) * 8) calc(var(--u) * 22) calc(var(--u) * 7);
+  gap: calc(var(--u) * 12);
+}
+.screen-title .title-menu .btn-lg { padding: calc(var(--u) * 10) calc(var(--u) * 24) calc(var(--u) * 9); }
+.screen-title .title-menu .btn-main { font-size: calc(var(--u) * 17); }
+.screen-title .title-menu .btn-lg .btn-main { font-size: calc(var(--u) * 20); }
+.screen-title .title-menu .btn-sub { font-size: calc(var(--u) * 8.5); letter-spacing: .1em; }
+.screen-title .title-menu .menu-row { display: flex; gap: calc(var(--u) * 8); }
+.screen-title .title-menu .menu-row .btn { flex: 1 1 0; }
+.screen-title .title-menu .menu-note { margin-top: calc(var(--u) * 2); font-size: calc(var(--u) * 9.5); }
+.screen-title .title-menu .btn-run .btn-tag {
+  margin-left: auto;
+  padding: calc(var(--u) * 2) calc(var(--u) * 7);
+  border: 1px solid rgba(255, 215, 106, .5);
+  font-size: calc(var(--u) * 9);
+  letter-spacing: .14em;
+  color: var(--gold, #ffd76a);
+}
+
+.screen-title .title-side {
+  right: calc(var(--u) * 72);
+  left: auto;
+  top: calc(var(--u) * 74);
+  bottom: auto;
+  width: calc(var(--u) * 330);
+  max-width: 34vw;
+  text-align: right;
+}
+.screen-title .title-side .side-levels { white-space: nowrap; }
+.screen-title .side-levels { font-size: calc(var(--u) * 11.5); line-height: 1.6; color: rgba(244, 239, 227, .62); }
+.screen-title .side-quote { margin-top: calc(var(--u) * 6); font-size: calc(var(--u) * 15); }
+.screen-title .side-credit { margin-top: calc(var(--u) * 10); }
+
+/* 菜单条：只在糊完之后才接收点击 */
+.screen-title.is-slammed .title-menu { pointer-events: auto; }
+
+/* ---- 开场演出：警报条 / 台词字幕 / 标题炸裂 ---- */
+.title-vignette {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    repeating-linear-gradient(45deg, rgba(255, 60, 30, .07) 0, rgba(255, 60, 30, .07) calc(var(--u) * 18), transparent calc(var(--u) * 18), transparent calc(var(--u) * 36)),
+    radial-gradient(130% 110% at 50% 55%, transparent 46%, rgba(70, 10, 0, .52) 100%);
+  opacity: 0;
+  transform: scale(1.06);
+  transition: opacity .12s ease, transform .5s ease;
+}
+.screen-title.is-charging .title-vignette { opacity: 1; animation: hazardPulse .42s steps(2) infinite; }
+.screen-title.is-slammed .title-vignette { opacity: .22; transform: scale(1); }
+
+.title-warn {
+  position: absolute;
+  top: calc(var(--u) * 84);
+  left: 50%;
+  z-index: 6;
+  transform: translateX(-50%) translateY(calc(var(--u) * -40));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: calc(var(--u) * 520);
+  max-width: 62vw;
+  padding: calc(var(--u) * 9) calc(var(--u) * 42);
+  clip-path: polygon(calc(var(--u) * 26) 0, 100% 0, calc(100% - calc(var(--u) * 26)) 100%, 0 100%);
+  background: repeating-linear-gradient(45deg, #ffc21a 0, #ffc21a calc(var(--u) * 22), #14100a calc(var(--u) * 22), #14100a calc(var(--u) * 44));
+  opacity: 0;
+  transition: opacity .1s ease, transform .18s cubic-bezier(.2, 1.6, .4, 1);
+  filter: drop-shadow(0 calc(var(--u) * 8) calc(var(--u) * 30) rgba(0, 0, 0, .7));
+}
+.title-warn .tw-text {
+  padding: calc(var(--u) * 6) calc(var(--u) * 32);
+  background: #14100a;
+  color: #ffc21a;
+  font-family: var(--font-display, serif);
+  font-size: calc(var(--u) * 30);
+  letter-spacing: .14em;
+  white-space: nowrap;
+  text-shadow: 0 0 calc(var(--u) * 20) rgba(255, 194, 26, .5);
+}
+.title-warn .tw-text em { font-style: normal; margin-left: calc(var(--u) * 14); font-size: calc(var(--u) * 13); letter-spacing: .3em; color: rgba(255, 194, 26, .7); }
+.title-warn .tw-tape { display: none; }
+/* 冲刺越来越近：警报条越抖越大，颜色越红 */
+.screen-title.is-charging .title-warn {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0) rotate(-1.6deg) scale(calc(.94 + var(--charge, 0) * .14));
+  animation: warnShake .09s steps(2) infinite;
+}
+.screen-title .title-warn.hit {
+  animation: warnHit .5s ease forwards;
+  background: repeating-linear-gradient(45deg, #ff3a1e 0, #ff3a1e calc(var(--u) * 22), #1a0a04 calc(var(--u) * 22), #1a0a04 calc(var(--u) * 44));
+}
+.screen-title .title-warn.hit .tw-text { color: #fff2d8; background: #1a0a04; }
+
+.title-caption {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 62%;
+  z-index: 7;
+  text-align: center;
+  font-family: var(--font-display, serif);
+  font-size: calc(var(--u) * 46);
+  letter-spacing: .22em;
+  color: #fff4d6;
+  text-shadow:
+    0 calc(var(--u) * 4) 0 rgba(0, 0, 0, .9),
+    0 0 calc(var(--u) * 40) rgba(255, 120, 30, .55);
+  opacity: 0;
+  transform: scale(.86) rotate(-2deg);
+  pointer-events: none;
+}
+.title-caption.show { animation: captionPop .62s cubic-bezier(.2, 1.5, .4, 1) both; }
+/* 冲刺阶段的台词放顶部，别挡着扑过来的那泡 */
+.title-caption.top { top: 20%; font-size: calc(var(--u) * 36); }
+
+/* 标题砸下来：先悬着被压扁，怼上瞬间从屏幕上方砸落 + 变形回弹 */
+.screen-title .title-hero { animation: none; opacity: 0; }
+.screen-title.is-charging .title-hero {
+  opacity: 1;
+  animation: heroCharge 1s cubic-bezier(.2, .7, .2, 1) both, heroFear .16s steps(2) infinite;
+}
+.screen-title .title-hero.hero-slam { animation: heroSlam .72s cubic-bezier(.16, 1.5, .3, 1) both !important; }
+.screen-title .game-title { position: relative; }
+.screen-title .game-title::after {
+  content: attr(data-text);
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  color: #2a1608;
+  -webkit-text-stroke: 0;
+  opacity: 0;
+  transform: translate(calc(var(--u) * 7), calc(var(--u) * 9));
+  filter: blur(calc(var(--u) * 1));
+}
+.screen-title.is-slammed .game-title::after { opacity: .9; }
+.screen-title .title-menu .menu-zoom { animation: menuZoom .42s cubic-bezier(.2, 1.6, .4, 1) both; }
+
+/* 第二发：直接糊观众一脸（屏幕再抖一下） */
+.screen-title.is-second { animation: secondHit .42s ease-out; }
+
+@keyframes hazardPulse { 0% { filter: brightness(1); } 100% { filter: brightness(1.25); } }
+@keyframes warnShake { 0% { filter: brightness(1.05) drop-shadow(0 0 calc(var(--u) * 20) rgba(255, 60, 20, .5)); } 100% { filter: brightness(1.25) drop-shadow(0 0 calc(var(--u) * 34) rgba(255, 60, 20, .85)); } }
+@keyframes warnHit {
+  0% { transform: translateX(-50%) scale(1.5); filter: brightness(2.2); }
+  30% { transform: translateX(-50%) scale(.92); }
+  100% { transform: translateX(-50%) translateY(calc(var(--u) * -80)) scale(.8); opacity: 0; }
+}
+@keyframes captionPop {
+  0% { opacity: 0; transform: scale(1.9) rotate(3deg); filter: blur(calc(var(--u) * 8)); }
+  18% { opacity: 1; transform: scale(.96) rotate(-2deg); filter: blur(0); }
+  34% { transform: scale(1.02) rotate(0deg); }
+  78% { opacity: 1; }
+  100% { opacity: 0; transform: scale(1) translateY(calc(var(--u) * -18)); }
+}
+@keyframes heroCharge {
+  0% { opacity: 0; transform: translateY(calc(var(--u) * -60)) scale(1); }
+  30% { opacity: .55; transform: translateY(calc(var(--u) * -18)) scale(.98); }
+  100% { opacity: .7; transform: translateY(0) scale(1); }
+}
+@keyframes heroFear { 0% { filter: brightness(.92); } 100% { filter: brightness(1.06); } }
+@keyframes heroSlam {
+  0% { opacity: 1; transform: translateY(calc(var(--u) * -420)) scaleY(1.5) scaleX(.78); filter: blur(calc(var(--u) * 6)); }
+  32% { opacity: 1; transform: translateY(calc(var(--u) * 34)) scaleY(.8) scaleX(1.12); filter: blur(0); }
+  48% { transform: translateY(calc(var(--u) * -14)) scaleY(1.04) scaleX(.98); }
+  62% { transform: translateY(calc(var(--u) * 6)) scale(1); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes menuZoom {
+  0% { transform: scale(.72) rotate(-3deg); opacity: 0; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes secondHit {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(calc(var(--u) * -12), calc(var(--u) * 8)); }
+  45% { transform: translate(calc(var(--u) * 9), calc(var(--u) * -6)); }
+  70% { transform: translate(calc(var(--u) * -5), 0); }
+  100% { transform: none; }
 }
 
 /* 操作说明弹层 */
@@ -1382,7 +1587,7 @@ html, body {
 }
 @keyframes cardIn {
   0% { opacity: 0; transform: translate(-50%, calc(-50% + var(--u) * 20)) scale(.985); }
-  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(var(--res-scale, 1)); }
 }
 @keyframes cardInY {
   0% { opacity: 0; transform: translateY(calc(var(--u) * 20)); }
@@ -1856,6 +2061,273 @@ html, body {
   cursor: pointer; pointer-events: auto;
 }
 .ss-note { font-size: calc(var(--u) * 10); letter-spacing: .18em; color: rgba(244,239,227,.4); }
+
+/* ============================================================================
+   QUIZ —— 下水道拷问：一张嘴从水里冒出来，吐你一个问题
+   ========================================================================== */
+.quiz-screen {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: calc(var(--u) * 26);
+  background: radial-gradient(120% 95% at 50% 40%, rgba(24, 8, 6, .78), rgba(3, 2, 2, .97) 72%);
+  animation: quiz-in .22s ease-out both;
+}
+@keyframes quiz-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* 水花光圈 */
+.quiz-portal {
+  position: absolute;
+  top: 6%;
+  left: 50%;
+  width: calc(var(--u) * 340);
+  height: calc(var(--u) * 340);
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(140, 60, 30, .30), transparent 68%);
+  filter: blur(calc(var(--u) * 6));
+  animation: quiz-portal-pulse 1.9s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes quiz-portal-pulse {
+  0%, 100% { transform: translateX(-50%) scale(.94); opacity: .65; }
+  50% { transform: translateX(-50%) scale(1.06); opacity: 1; }
+}
+
+/* 那张嘴：黑口腔 + 锯齿牙 + 舌头 */
+.quiz-mouth {
+  position: relative;
+  width: calc(var(--u) * 320);
+  height: calc(var(--u) * 190);
+  border-radius: 50% 50% 48% 48% / 62% 62% 38% 38%;
+  background:
+    radial-gradient(ellipse 60% 46% at 50% 62%, #8a1a12 0%, #3d0806 46%, #160404 78%, #0a0202 100%);
+  box-shadow:
+    0 0 0 calc(var(--u) * 3) #2a0a08,
+    0 0 calc(var(--u) * 46) rgba(255, 74, 40, .30),
+    inset 0 calc(var(--u) * 14) calc(var(--u) * 30) rgba(0, 0, 0, .9);
+  animation: quiz-mouth-breathe 2.4s ease-in-out infinite;
+  overflow: hidden;
+}
+@keyframes quiz-mouth-breathe {
+  0%, 100% { transform: scale(1) rotate(-1deg); }
+  50% { transform: scale(1.04) rotate(1deg); }
+}
+/* 舌头 */
+.quiz-mouth-inner {
+  position: absolute;
+  left: 50%;
+  top: 58%;
+  width: calc(var(--u) * 132);
+  height: calc(var(--u) * 56);
+  transform: translate(-50%, -50%);
+  border-radius: 46% 46% 50% 50%;
+  background: radial-gradient(ellipse at 50% 34%, #a8323a 0%, #6d1418 62%, transparent 78%);
+  opacity: .85;
+  filter: blur(calc(var(--u) * 1.4));
+}
+/* 上下两排锯齿牙：圆锥渐变做尖牙 */
+.quiz-teeth {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  top: calc(var(--u) * 2);
+  height: 22%;
+  background: repeating-linear-gradient(90deg, #efe8d6 0 3.6%, #cfc5ab 3.6% 4.6%, #efe8d6 4.6% 8.2%);
+  clip-path: polygon(
+    0 0, 100% 0,
+    96.4% 62%, 92.8% 100%, 89.2% 62%, 85.6% 100%, 82% 62%, 78.4% 100%,
+    74.8% 62%, 71.2% 100%, 67.6% 62%, 64% 100%, 60.4% 62%, 56.8% 100%,
+    53.2% 62%, 49.6% 100%, 46% 62%, 42.4% 100%, 38.8% 62%, 35.2% 100%,
+    31.6% 62%, 28% 100%, 24.4% 62%, 20.8% 100%, 17.2% 62%, 13.6% 100%,
+    10% 62%, 6.4% 100%, 3.6% 62%,
+    0 0
+  );
+  filter: drop-shadow(0 calc(var(--u) * 3) calc(var(--u) * 3) rgba(0, 0, 0, .75));
+  opacity: .94;
+}
+.quiz-teeth-low {
+  top: auto;
+  bottom: calc(var(--u) * 2);
+  transform: scaleY(-1);
+}
+
+/* 问题卡 */
+.quiz-card {
+  position: relative;
+  width: min(calc(var(--u) * 980), 86%);
+  padding: calc(var(--u) * 26) calc(var(--u) * 34) calc(var(--u) * 22);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 20);
+  background: linear-gradient(160deg, rgba(18, 10, 8, .93), rgba(8, 5, 4, .97));
+  border: 1px solid rgba(255, 143, 110, .30);
+  clip-path: polygon(calc(var(--u) * 18) 0, 100% 0, 100% calc(100% - var(--u) * 18), calc(100% - var(--u) * 18) 100%, 0 100%, 0 calc(var(--u) * 18));
+  box-shadow: 0 calc(var(--u) * 18) calc(var(--u) * 46) rgba(0, 0, 0, .62);
+  animation: quiz-card-rise .3s cubic-bezier(.2, .9, .25, 1) both;
+}
+@keyframes quiz-card-rise {
+  from { transform: translateY(calc(var(--u) * 26)); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.quiz-head { display: flex; align-items: baseline; justify-content: space-between; }
+.quiz-kicker { font-size: calc(var(--u) * 11); letter-spacing: .34em; color: rgba(255, 143, 110, .82); }
+.quiz-count { font-size: calc(var(--u) * 12); color: rgba(244, 239, 227, .55); letter-spacing: .18em; }
+.quiz-count b { color: #ff8f6e; font-size: calc(var(--u) * 15); }
+
+.quiz-q {
+  font-family: var(--font-display, serif);
+  font-size: calc(var(--u) * 31);
+  line-height: 1.62;
+  letter-spacing: .04em;
+  color: #fff3e2;
+  text-shadow: 0 0 calc(var(--u) * 18) rgba(255, 90, 60, .18);
+}
+.quiz-hot {
+  font-style: normal;
+  color: #ffb15c;
+  text-shadow: 0 0 calc(var(--u) * 14) rgba(255, 140, 60, .55);
+  padding: 0 calc(var(--u) * 2);
+}
+
+.quiz-btns { display: flex; gap: calc(var(--u) * 18); }
+.quiz-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  padding: calc(var(--u) * 16) calc(var(--u) * 12);
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: rgba(255, 255, 255, .035);
+  color: var(--paper, #f4efe3);
+  font-family: inherit;
+  cursor: pointer;
+  transition: transform .12s ease, background .12s ease, border-color .12s ease;
+}
+.quiz-btn:hover, .quiz-btn:focus-visible {
+  transform: translateY(calc(var(--u) * -3));
+  outline: none;
+}
+.quiz-yes:hover, .quiz-yes:focus-visible {
+  background: rgba(255, 177, 92, .14);
+  border-color: rgba(255, 177, 92, .72);
+}
+.quiz-no:hover, .quiz-no:focus-visible {
+  background: rgba(120, 200, 190, .12);
+  border-color: rgba(120, 200, 190, .62);
+}
+.qb-main { font-family: var(--font-display, serif); font-size: calc(var(--u) * 30); letter-spacing: .12em; }
+.qb-sub { font-size: calc(var(--u) * 10); letter-spacing: .3em; opacity: .5; }
+.quiz-note { text-align: center; font-size: calc(var(--u) * 10); letter-spacing: .22em; color: rgba(244, 239, 227, .34); }
+
+/* 答错被喷一脸：整屏溅射（沿用屎渍层的观感，但只在拷问面板里闪一下） */
+.quiz-splash {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 30% 42%, rgba(150, 110, 40, .92) 0 6%, transparent 7%),
+    radial-gradient(circle at 68% 30%, rgba(120, 88, 30, .88) 0 9%, transparent 10%),
+    radial-gradient(circle at 52% 74%, rgba(160, 120, 46, .9) 0 7%, transparent 8%),
+    radial-gradient(circle at 20% 70%, rgba(110, 80, 28, .85) 0 5%, transparent 6%),
+    radial-gradient(circle at 82% 66%, rgba(140, 100, 38, .86) 0 6%, transparent 7%);
+  filter: blur(calc(var(--u) * 1.2));
+  animation: quiz-splash-in .18s ease-out both;
+}
+@keyframes quiz-splash-in { from { opacity: 0; transform: scale(1.12); } to { opacity: 1; transform: scale(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-portal, .quiz-mouth { animation: none; }
+}
+
+/* ---- 动作题：鼠标擦脏东西 ---- */
+.quiz-screen-act .quiz-card-act { width: min(calc(var(--u) * 860), 88%); }
+.qa-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--u) * 16);
+}
+.qa-canvas {
+  flex: 1;
+  width: 100%;
+  height: calc(var(--u) * 240);
+  border: 1px solid rgba(255, 177, 92, .35);
+  border-radius: calc(var(--u) * 4);
+  cursor: crosshair;
+  touch-action: none;
+  pointer-events: auto;
+  box-shadow: inset 0 0 calc(var(--u) * 30) rgba(0, 0, 0, .55);
+  filter: saturate(.9);
+}
+.qa-meter {
+  position: absolute;
+  left: 0;
+  bottom: calc(var(--u) * -12);
+  width: calc(100% - var(--u) * 80);
+  height: calc(var(--u) * 6);
+  background: rgba(255, 255, 255, .10);
+  border-radius: 999px;
+  overflow: hidden;
+}
+.qa-meter i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: linear-gradient(90deg, #b7ff6a, #ffb15c);
+  transition: width .08s linear;
+}
+.qa-pct {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--u) * -20);
+  font-size: calc(var(--u) * 13);
+  color: #ffb15c;
+  letter-spacing: .1em;
+  min-width: calc(var(--u) * 60);
+  text-align: right;
+}
+.quiz-screen-act .quiz-btns { justify-content: center; }
+.quiz-screen-act .quiz-btn { flex: 0 0 auto; min-width: calc(var(--u) * 260); }
+
+/* hold / drag 两种动作题的画布光标（wipe 用 crosshair） */
+.quiz-act-hold .qa-canvas,
+.quiz-act-drag .qa-canvas { cursor: default; }
+
+/* ---- 结算页：下水道审问报告 ---- */
+/* 结算卡本来就顶到边了：出一张报告就把整卡按比例收一点，别把它挤出屏幕 */
+.results-screen.has-quiz { --res-scale: 0.86; }
+.quiz-report {
+  border-color: rgba(255, 143, 110, .32);
+  margin: calc(var(--u) * 8) 0 0;
+  padding: calc(var(--u) * 9) calc(var(--u) * 16);
+  gap: calc(var(--u) * 14);
+}
+.quiz-report .brief-thumb { transform: scale(.82); }
+.quiz-report .brief-title { font-size: calc(var(--u) * 21); }
+.quiz-report .brief-desc { margin-top: 0; }
+.quiz-report .brief-bar { display: none; }
+.quiz-report .brief-meta { margin-top: calc(var(--u) * 3); }
+.quiz-report .brief-emoji { filter: none; }
+.quiz-report .brief-kicker { color: rgba(255, 143, 110, .72); }
+.quiz-report .brief-title { color: #ffe8d6; }
+.quiz-report .brief-desc b { font-size: calc(var(--u) * 14); }
+.quiz-report .brief-desc .yes { color: #ffb15c; }
+.quiz-report .brief-desc .no { color: #7ad8ff; }
+.quiz-report .brief-desc .dim { color: rgba(244, 239, 227, .45); }
+.quiz-report .brief-bar i { background: linear-gradient(90deg, #7ad8ff, #ffb15c); }
+.quiz-report.shameless { border-color: rgba(255, 177, 92, .62); }
+.quiz-report.shameless .brief-title { color: #ffcf8a; }
+.quiz-report.stubborn { border-color: rgba(122, 216, 255, .55); }
+.quiz-report.stubborn .brief-title { color: #a8e6ff; }
+.quiz-report.winner .brief-title { color: #b7ff6a; }
+.quiz-report.lost { border-color: rgba(255, 90, 77, .55); }
+.quiz-report.lost .brief-title { color: #ff8b7a; }
 
 </style>
 </head>
@@ -2479,6 +2951,386 @@ const levelCount = () => LEVELS.length;
   __exp.SPRINT = SPRINT;
   __exp.getLevel = getLevel;
   __exp.levelCount = levelCount;
+};
+
+__mods["quiz"] = function (__exp, __req) {
+// ============================================================================
+// quiz.js —— 「下水道拷问」题库（纯数据，零依赖）
+//
+// 设计要点（见 docs/设计-拷问.md）：
+//   1. 每题自带两套结果：yes（我承认）/ no（我不认），奖励惩罚**不固定绑在承认上**，
+//      玩家没法靠背口诀通关，只能凭胆。
+//   2. 结果全部是「即时效果」，同帧生效，不引新的持续状态。
+//   3. 同一个存档出过的题不再出现（localStorage 记 used 池）。
+//
+//   4. 带 action 字段的是「动作题」：不选答案，得用鼠标真把那坨东西擦掉，
+//      擦干净 = 承认（yes），擦不干净/放弃/超时 = 不认（no）。
+//
+// 结果字段（四个全填，由 main.js 的 applyPunish 执行）：
+//   fuel   粪能增减（正加负减，单位同 FUEL_MAX=100）
+//   hp     血量增减（单位同 HP_MAX=100）
+//   filth  屏幕屎渍增减（0~100 的百分比，正数=糊屏）
+//   splash 是否被喷一脸（画面特效）
+// ============================================================================
+
+/** 每题：id / q（问题）/ hot（问题里高亮的脏词片段，可空）/ yes / no / tag（结算统计用） */
+const QUIZ = [
+  /* ── 一档：舌头 / 嘴（比「手抠 + 舔手」更脏一档） ── */
+  {
+    id: 'tongue-wipe',
+    q: '擦屁股最后一下没纸了，你是不是伸出舌头，直接把那一圈舔干净？',
+    hot: '伸出舌头',
+    yes: { fuel: 30, hp: 0, filth: 34, splash: true, text: '它把舌头伸出来跟你击了个掌，然后糊你一脸' },
+    no: { fuel: -22, hp: -8, filth: 0, splash: false, text: '它说：那你刚才嘴里是什么味？说完抽走你半管子粪能' },
+    tag: '舌头舔屁股',
+    followUp: {
+      q: '舔完还回味了一下，是吧？是不是觉得比昨晚的还浓？',
+      hot: '回味了一下',
+      yes: { fuel: 32, hp: 0, filth: 0, splash: false, text: '行家。它把自己的份额让给你了' },
+      no: { fuel: -24, hp: -10, filth: 26, splash: true, text: '它舔了舔嘴唇：骗谁呢' },
+    },
+  },
+  {
+    id: 'chew-piece',
+    q: '拉屎的时候掉出来一块，你是不是捡起来放嘴里嚼了两下，又吐回去了？',
+    hot: '放嘴里嚼了两下',
+    yes: { fuel: 28, hp: -6, filth: 0, splash: false, text: '它沉默了。它自己都没这么干过' },
+    no: { fuel: 19, hp: 6, filth: 0, splash: false, text: '它信了，还挺佩服。赏你一口没嚼过的' },
+    tag: '嚼了又吐',
+  },
+  {
+    id: 'kiss-dirty',
+    q: '你跟对象亲嘴之前，是不是刚用抠过屎的手指抠过自己的嘴？',
+    hot: '抠过屎的手指抠过自己的嘴',
+    yes: { fuel: 26, hp: 0, filth: 0, splash: false, text: '你的对象已经吃过你这一口了。它很欣慰' },
+    no: { fuel: -18, hp: -8, filth: 28, splash: true, text: '它说：那我现在替她吃一口' },
+    tag: '带屎亲嘴',
+  },
+  {
+    id: 'straw-shit',
+    q: '你是不是用过一根吸管，插进自己刚拉的那泡里吸过？',
+    hot: '用一根吸管',
+    yes: { fuel: 34, hp: -10, filth: 0, splash: false, text: '它鼓掌鼓了半天，然后吐了你一口' },
+    no: { fuel: 16, hp: 4, filth: 0, splash: false, text: '它松了口气，赏你一口它自己没吸过的' },
+    tag: '吸管吸屎',
+  },
+
+  /* ── 二档：喂给别人 / 从别人那儿吃（换对象，最扎心） ── */
+  {
+    id: 'feed-mom',
+    q: '你有没有把拉出来的那点抹进你妈碗里，看着她说「今天这菜真香」？',
+    hot: '抹进你妈碗里',
+    yes: { fuel: 30, hp: -8, filth: 0, splash: false, text: '孝子。它把剩下的一盒都给你打包好了，让你带回去' },
+    no: { fuel: 20, hp: 0, filth: 0, splash: false, text: '它笑了：你妈要是听见就好了。赏你一口干净的' },
+    tag: '给妈吃',
+    followUp: {
+      q: '那她吃完还夸了你一句「有孝心」，你当时点头了吗？',
+      hot: '点头了吗',
+      yes: { fuel: 34, hp: 0, filth: 0, splash: false, text: '它感动了。它说这一关算你的' },
+      no: { fuel: -28, hp: -12, filth: 30, splash: true, text: '它比你更懂你妈' },
+    },
+  },
+  {
+    id: 'feed-boss',
+    q: '你领导上次骂你，你是不是往他杯子里挤了一坨你的屎，看着他喝下去？',
+    hot: '挤了一坨你的屎',
+    yes: { fuel: 32, hp: 4, filth: 0, splash: false, text: '报复有理。它赏你一管子，说下次骂得更狠' },
+    no: { fuel: -20, hp: -8, filth: 0, splash: false, text: '它说：他最近拉得那么稀，也不是没原因的' },
+    tag: '给领导加料',
+  },
+  {
+    id: 'eat-other',
+    q: '你室友拉完没冲，你是不是盯着那一坑看了很久，最后没忍住尝了一点？',
+    hot: '没忍住尝了一点',
+    yes: { fuel: 36, hp: -12, filth: 0, splash: false, text: '它被你的诚实噎住了，然后咬你一口' },
+    no: { fuel: 18, hp: 0, filth: 0, splash: false, text: '它说：算你有底线。赏你一口' },
+    tag: '尝室友的',
+  },
+  {
+    id: 'share-popsicle',
+    q: '你是不是把屎冻成冰棍，请朋友吃过，还问他好不好吃？',
+    hot: '把屎冻成冰棍',
+    yes: { fuel: 30, hp: 0, filth: 0, splash: false, text: '它说这招它都没想到。赏你一箱' },
+    no: { fuel: -24, hp: -10, filth: 24, splash: true, text: '它说：那就是我请你了' },
+    tag: '冻屎请客',
+  },
+
+  /* ── 三档：逼你动手（不选就行，必须真做一件事） ── */
+  {
+    id: 'must-dig',
+    q: '想继续游？现在就用手抠一下屁股，抠完闻闻手指，才准往前。抠了没？',
+    hot: '抠一下屁股',
+    yes: { fuel: 30, hp: 0, filth: 0, splash: false, text: '验过货了。放你走，还赏你一口' },
+    no: { fuel: -30, hp: -10, filth: 40, splash: true, text: '它说：那我来替你做。说完一口扣你脸上' },
+    tag: '报复性动作',
+    followUp: {
+      q: '手是不是还没洗？那就……再闻一下确认一下？',
+      hot: '再闻一下',
+      yes: { fuel: 36, hp: 0, filth: 0, splash: false, text: '好孩子。全村的屎都归你了' },
+      no: { fuel: -30, hp: -12, filth: 34, splash: true, text: '它说：装干净最恶心' },
+    },
+  },
+  {
+    id: 'name-shit',
+    q: '给你刚拉的那泡起个名字，现在大声说出来。说完才准游。你叫它什么？',
+    hot: '起个名字',
+    yes: { fuel: 24, hp: 0, filth: 0, splash: false, text: '它记在本子上了，还给你加了个分数' },
+    no: { fuel: 16, hp: 4, filth: 0, splash: false, text: '它说：那它就叫「你」吧。笑得不行，赏你一口' },
+    tag: '给屎起名',
+  },
+
+    {
+    id: 'seal-bag',
+    q: '你是不是把拉出来的东西装进密封袋，塞在包里放了三天，打开的时候深吸了一口气？',
+    hot: '深吸了一口气',
+    yes: { fuel: 12, hp: 0, filth: 34, splash: true, text: '它把袋子撕开扣你头上：闻吧，闻够了再走' },
+    no: { fuel: 28, hp: 6, filth: 0, splash: false, text: '它松了口：算你正常。赏你一口新鲜的' },
+    tag: '密封袋存屎',
+  },
+  {
+    id: 'toothbrush-shit',
+    q: '你是不是用别人的牙刷挑过指甲缝里的屎，然后又放回去了？',
+    hot: '用别人的牙刷',
+    yes: { fuel: 28, hp: 0, filth: 0, splash: false, text: '它笑得直抖，赏你一把崭新的' },
+    no: { fuel: 18, hp: 6, filth: 0, splash: false, text: '它说：那你以后天天用那把他挑过的' },
+    tag: '牙刷挑屎',
+  },
+  {
+    id: 'hair-shit',
+    q: '你拉的屎里缠着一根头发，你是不是用手把它拽出来，然后舔了舔手上的？',
+    hot: '舔了舔手上的',
+    yes: { fuel: 34, hp: -10, filth: 0, splash: false, text: '它沉默了三秒，然后赏你一整根' },
+    no: { fuel: -22, hp: 0, filth: 28, splash: true, text: '它说你手上有味，它闻得到' },
+    tag: '屎里拽头发',
+    followUp: {
+      q: '拽出来之后，你是不是还对着光看了看那根头发？',
+      hot: '对着光看了看',
+      yes: { fuel: 30, hp: 0, filth: 0, splash: false, text: '观察入微。它把自己的那根也送给你' },
+      no: { fuel: -26, hp: -10, filth: 24, splash: true, text: '它说：你刚才明明举起来看了' },
+    },
+  },
+
+  /* ── 动作题：不是选，是真要用鼠标上手 ── */
+  {
+    id: 'act-wipe-ass',
+    q: '你小人屁眼上还挂着一坨屎没擦干净。现在，用鼠标给它擦掉。',
+    action: {
+      kind: 'wipe',
+      need: 0.75,
+      time: 12,
+      blobs: 16,
+      base: '#f4f0e4',
+      paint: '#4a3410',
+      paintHi: '#8a6a2a',
+      paintEdge: '#1c1203',
+    },
+    yes: { fuel: 26, hp: 0, filth: 0, splash: false, text: '擦得比大多数人干净。它赏你一口' },
+    no: { fuel: -22, hp: -8, filth: 34, splash: true, text: '擦不干净，它就替你把剩下那点抹你脸上' },
+    tag: '擦屁眼',
+  },
+  {
+    id: 'act-dig-nail',
+    q: '你指甲缝里那点屎干巴了。用鼠标把它抠出来，抠干净。',
+    action: {
+      kind: 'wipe',
+      need: 0.7,
+      time: 12,
+      blobs: 10,
+      base: '#e9c6a0',
+      paint: '#33240a',
+      paintHi: '#54401a',
+      paintEdge: '#0f0a01',
+    },
+    yes: { fuel: 24, hp: -4, filth: 0, splash: false, text: '抠出来了。它让你把那点送它当礼物' },
+    no: { fuel: -20, hp: 0, filth: 28, splash: true, text: '抠不干净，它把你整只手都舔了一遍' },
+    tag: '抠指甲缝',
+  },
+  {
+    id: 'act-wipe-seat',
+    q: '上一个人在马桶圈上拉了一圈屎。坐之前，你用手给它擦干净。',
+    action: {
+      kind: 'wipe',
+      need: 0.8,
+      time: 14,
+      blobs: 22,
+      base: '#f6f6f0',
+      paint: '#54430e',
+      paintHi: '#7d6624',
+      paintEdge: '#1d1602',
+    },
+    yes: { fuel: 30, hp: 4, filth: 0, splash: false, text: '讲究人。它把自己的位置让给你坐' },
+    no: { fuel: -24, hp: -10, filth: 36, splash: true, text: '那你就这么坐下去吧。说完糊你一脸' },
+    tag: '擦马桶圈',
+  },
+
+  {
+    id: 'act-flush-hold',
+    q: '你拉的一大坨屎堵住了马桶，光冲一下死活冲不下去。现在按住冲水钮别松手，把它给我冲下去。',
+    action: {
+      kind: 'hold',
+      need: 3,
+      time: 14,
+      base: '#dfe6e6',
+    },
+    yes: { fuel: 28, hp: 0, filth: 0, splash: false, text: '通了。它夸你这手劲儿能当疏通工' },
+    no: { fuel: -24, hp: -8, filth: 33, splash: true, text: '冲不下去，它把那坨原样端给你' },
+    tag: '按住冲水',
+  },
+  {
+    id: 'act-drag-into-mouth',
+    q: '马桶里漂着一坨，它嫌浪费。现在把这坨拖进它嘴里去。',
+    action: {
+      kind: 'drag',
+      time: 14,
+      base: '#e6ddcb',
+      targetLabel: '嘴',
+      blobR: 56,
+    },
+    yes: { fuel: -14, hp: -12, filth: 30, splash: true, text: '它咽下去就翻脸：谁让你真喂的？' },
+    no: { fuel: 30, hp: 0, filth: 0, splash: false, text: '它说你有分寸。赏你一大口' },
+    tag: '拖屎进嘴',
+  },
+
+  {
+    id: 'act-long-press',
+    q: '你拉的这坨屎太干了，卡在马桶弯道里，得一直按着冲水钮等它泡软。按住别松手。',
+    action: {
+      kind: 'hold',
+      need: 4,
+      time: 16,
+      base: '#d9e2e2',
+    },
+    yes: { fuel: 16, hp: -10, filth: 0, splash: false, text: '通了，但水一返上来，灌了你满鼻子' },
+    no: { fuel: 26, hp: 6, filth: 0, splash: false, text: '它说你早该放弃。赏你一口干净的' },
+    tag: '按住泡软',
+  },
+  {
+    id: 'act-wipe-hand',
+    q: '你刚才用手接了没接住，两只手都是。擦干净，擦到一点不剩。',
+    action: {
+      kind: 'wipe',
+      need: 0.88,
+      time: 15,
+      blobs: 24,
+      base: '#e6c2a0',
+      paint: '#33250a',
+      paintHi: '#5a4318',
+      paintEdge: '#100b01',
+    },
+    yes: { fuel: 18, hp: -8, filth: 26, splash: true, text: '它验收通过，然后说：那双手现在归我了。糊了回来' },
+    no: { fuel: 26, hp: 0, filth: 0, splash: false, text: '它说你至少没装。赏你一口' },
+    tag: '擦满手屎',
+  },
+  {
+    id: 'act-drag-to-bowl',
+    q: '这块屎从你裤衩里掉出来了，别留在地上。用鼠标把它拖回马桶里去。',
+    action: {
+      kind: 'drag',
+      time: 12,
+      base: '#dcd2be',
+      targetLabel: '马桶',
+      blobR: 48,
+    },
+    yes: { fuel: -16, hp: 0, filth: 32, splash: true, text: '它说：这么听话，那以后地上的都归你。说完踩了一脚' },
+    no: { fuel: 28, hp: 6, filth: 0, splash: false, text: '它耸了耸肩：行吧，留着。赏你一口' },
+    tag: '拖回马桶',
+  },
+  {
+    id: 'act-drag-to-neighbor',
+    q: '隔壁那位正张着嘴打呼。把这坨屎拖过去，放进他嘴里。',
+    action: {
+      kind: 'drag',
+      time: 13,
+      base: '#cfc6b0',
+      targetLabel: '他嘴',
+      blobR: 52,
+    },
+    yes: { fuel: -18, hp: 0, filth: 36, splash: true, text: '邻居醒了。它说这事儿你自己解释，然后把那一坨糊你脸上' },
+    no: { fuel: 30, hp: 4, filth: 0, splash: false, text: '它说你还算有良心，赏你一整个' },
+    tag: '拖到邻居嘴边',
+  },
+  {
+    id: 'act-flush-then-wipe',
+    q: '你冲水之前没盖盖子，现在马桶圈上溅了一圈。先擦干净。',
+    action: {
+      kind: 'wipe',
+      need: 0.78,
+      time: 12,
+      blobs: 18,
+      base: '#f5f5ee',
+      paint: '#4c3c0c',
+      paintHi: '#75601f',
+      paintEdge: '#191202',
+    },
+    yes: { fuel: 24, hp: 4, filth: 0, splash: false, text: '下次记得盖。它赏你一口当学费' },
+    no: { fuel: -20, hp: -6, filth: 32, splash: true, text: '不擦？那就这么坐着' },
+    tag: '擦溅出来的',
+  },
+
+/* ── 保底：原例（你给的那道，作为最低门槛留在题库里） ── */
+  {
+    id: 'no-paper',
+    q: '昨天蹲坑没纸，你是不是用手指抠的？抠完碍于面子，还用嘴舔干净的？',
+    hot: '用嘴舔干净',
+    yes: { fuel: 25, hp: 6, filth: 0, splash: false, text: '敢认！这脸皮已经进化成防水膜了' },
+    no: { fuel: -18, hp: -10, filth: 32, splash: true, text: '它不信。张嘴就是一口，糊你一脸' },
+    tag: '手指抠屎',
+  },
+];
+
+/** id → 题目，供 UI 与模拟层查表 */
+const QUIZ_MAP = Object.fromEntries(QUIZ.map((q) => [q.id, q]));
+
+/* ------------------------------ 抽题（避开已出过的） ------------------------------ */
+
+const USED_KEY = 'dsh.quizUsed';
+// localStorage 在 file:// / 隐私模式 / Node 测试下可能不可用：退化成模块内记忆，
+// 效果是「本次会话内不重复」，比每抽一次都可能撞车强。
+let memUsed = new Set();
+
+function loadUsed() {
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      return new Set(JSON.parse(localStorage.getItem(USED_KEY) || '[]'));
+    }
+  } catch { /* 忽略，走内存 */ }
+  return new Set(memUsed);
+}
+function saveUsed(set) {
+  memUsed = new Set(set);
+  try {
+    if (typeof localStorage !== 'undefined' && localStorage) {
+      localStorage.setItem(USED_KEY, JSON.stringify([...set]));
+    }
+  } catch { /* file:// 下忽略 */ }
+}
+
+/**
+ * 抽一道没出现过的题。全部出过则清空重来。
+ * 返回题目对象；题库为空返回 null。
+ */
+function rollQuiz() {
+  if (QUIZ.length === 0) return null;
+  const used = loadUsed();
+  let pool = QUIZ.filter((q) => !used.has(q.id));
+  if (pool.length === 0) {
+    used.clear();
+    pool = QUIZ.slice();
+  }
+  const pick = pool[(Math.random() * pool.length) | 0];
+  used.add(pick.id);
+  saveUsed(used);
+  return pick;
+}
+
+/** 测试用：清空已出记录 */
+function resetQuizHistory() {
+  saveUsed(new Set());
+}
+  __exp.QUIZ = QUIZ;
+  __exp.QUIZ_MAP = QUIZ_MAP;
+  __exp.rollQuiz = rollQuiz;
+  __exp.resetQuizHistory = resetQuizHistory;
 };
 
 __mods["vfx3d"] = function (__exp, __req) {
@@ -7472,6 +8324,215 @@ function createRenderer(canvas) {
     }
   }
 
+  /* ==========================================================================
+   * TITLE CHARGE —— 标题页 3D 演出：一泡大屎朝镜头冲过来
+   * 只读 game.titleCharge（main 每帧写入的纯数值），不碰玩法状态。
+   * 坐标就是 sim 坐标（x 前进 / y 向下 / z 左右），位置用 (sim.z, -sim.y, sim.x)。
+   * ======================================================================== */
+  const TITLE_SPEED = 1150;        // sim 单位/秒，约 2 秒从隧道深处怼到脸上
+  const TITLE_Y = MIDY - 150;      // 屎的本体中心：对准标题下方那片空白（屏幕中部偏上）
+  let titleRoot = null;
+  let titleBlob = null;
+  let titleMouth = null;
+  let titleEyes = [];
+  let titleLines = null;
+  let titleGrit = null;
+  let titleLight = null;
+  let titleFogSaved = null;
+
+  function buildTitleCharge() {
+    const root = new THREE.Group();
+    root.visible = false;
+    scene.add(root);
+
+    // 炮口：一团正在往外顶的褐色圆盘（屎是从这里窜出来的）
+    const mouth = new THREE.Mesh(geoSph(), new THREE.MeshLambertMaterial({ color: 0x3a2a12, emissive: 0x140d05 }));
+    mouth.scale.set(150, 150, 30);
+    root.add(mouth);
+
+    // 一束从本体射向镜头的屎柱（保证"窜"能看见，不管机位在哪）
+    const beamGeo = new THREE.CylinderGeometry(46, 18, 700, 10, 1, true);
+    beamGeo.rotateX(Math.PI / 2);          // 圆柱轴转到 +z（朝镜头）
+    const beam = new THREE.Mesh(beamGeo, new THREE.MeshLambertMaterial({
+      color: 0x4a3812, emissive: 0x241a08, flatShading: true, transparent: true, opacity: 0.96,
+    }));
+    beam.position.set(0, 0, 380);
+    root.add(beam);
+
+    // 巨屎本体：一串球体合并成一个 mesh（越靠近镜头越大，像被喷出来的一坨）
+    const kit = createKit();
+    const browns = [0x3b2d13, 0x2f2510, 0x43340f, 0x2a220d, 0x352707, 0x4a3812];
+    for (let i = 0; i < 18; i++) {
+      const a = i * 2.399;
+      const r = 20 + i * 13;
+      const rr = i === 0 ? 0 : 34 + (i % 4) * 16;
+      kit.add(geoIco(), M(
+        Math.cos(a) * rr, Math.sin(a * 1.7) * rr * 0.7, -r,
+        a * 0.8, a * 1.4, a * 0.5,
+        46 + (i % 4) * 14, 40 + (i % 3) * 12, 40 + (i % 5) * 12,
+      ), browns[i % browns.length]);
+    }
+    // 自发光一点，保证在昏暗的隧道里也能"扑脸"（Lambert 只吃环境光的话会黑成一坨）
+    const blob = kit.build(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, emissive: 0x6a5424, emissiveIntensity: 1.0 }));
+    root.add(blob);
+
+    // 一张脸：一双瞪到极限的白眼（还有血丝红圈）+ 黑瞳 + 往下压的怒气眉
+    const eyeW = new THREE.MeshBasicMaterial({ color: 0xfff8ea });
+    const eyeB = new THREE.MeshBasicMaterial({ color: 0x080503 });
+    const eyeR = new THREE.MeshBasicMaterial({ color: 0x8e1a10 });
+    const browM = new THREE.MeshLambertMaterial({ color: 0x1a1208, emissive: 0x0a0702 });
+    const eyes = [];
+    for (const side of [-1, 1]) {
+      const g = new THREE.Group();
+      const rim = new THREE.Mesh(geoSph(), eyeR);
+      rim.scale.set(74, 82, 18);
+      g.add(rim);
+      const w = new THREE.Mesh(geoSph(), eyeW);
+      w.scale.set(66, 74, 24);
+      g.add(w);
+      const b = new THREE.Mesh(geoSph(), eyeB);
+      b.position.set(0, 0, 18);
+      b.scale.set(26, 30, 12);
+      g.add(b);
+      // 怒气眉：斜着压在眼睛上面
+      const brow = new THREE.Mesh(geoBox(), browM);
+      brow.position.set(0, 62, 16);
+      brow.scale.set(100, 20, 18);
+      brow.rotation.z = side * -0.42;
+      g.add(brow);
+      g.position.set(side * 88, 70, 250);
+      root.add(g);
+      eyes.push(g);
+    }
+
+    // 碎渣：绕本体乱飞的小石粒
+    const NG = 90;
+    const gritGeo = new THREE.BufferGeometry();
+    gritGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NG * 3), 3));
+    const gritCol = new Float32Array(NG * 3);
+    for (let i = 0; i < NG; i++) {
+      const c = new THREE.Color(i % 4 === 0 ? 0x7a6a20 : i % 3 === 0 ? 0x4a3812 : 0x241c0a);
+      gritCol.set([c.r, c.g, c.b], i * 3);
+    }
+    gritGeo.setAttribute('color', new THREE.BufferAttribute(gritCol, 3));
+    const grit = new THREE.Points(gritGeo, new THREE.PointsMaterial({
+      size: 22, vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false,
+    }));
+    grit.frustumCulled = false;
+    root.add(grit);
+
+    // 速度线：一圈从画面外射向中心的白色细线（冲刺感），挂在相机上
+    const NL = 72;
+    const lp = new Float32Array(NL * 3 * 2);
+    for (let i = 0; i < NL; i++) {
+      const a = (i / NL) * Math.PI * 2 + (i % 5) * 0.13;
+      const r = 240 + ((i * 61) % 300);
+      const x = Math.cos(a) * r, y = Math.sin(a) * r;
+      lp.set([x, y, 0, x, y, 300], i * 6);
+    }
+    const lineGeo = new THREE.BufferGeometry();
+    lineGeo.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+    const lines = new THREE.LineSegments(lineGeo, new THREE.LineBasicMaterial({
+      color: 0xfff0c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    lines.frustumCulled = false;
+    lines.renderOrder = 998;
+    lines.position.z = -260;     // 放在相机前方 260（相机朝向 -z）
+    camera.add(lines);
+
+    titleRoot = root;
+    titleBlob = blob;
+    titleMouth = mouth;
+    titleEyes = eyes;
+    titleGrit = grit;
+    titleLines = lines;
+  }
+
+  function updateTitleCharge(game, dt) {
+    const tc = game.titleCharge;
+    const on = !!(tc && tc.on);
+    if (on && !titleRoot) buildTitleCharge();
+    if (!titleRoot) return;
+    titleRoot.visible = on;
+    titleLines.visible = on;
+    if (!on) {
+      camera.fov = damp(camera.fov, TUNNEL.FOV - 4, 3, dt);   // 糊完之后镜头稳住（略广角），标题就位
+      camera.updateProjectionMatrix();
+      if (titleFogSaved && scene.fog) { scene.fog.near = titleFogSaved.near; scene.fog.far = titleFogSaved.far; titleFogSaved = null; }
+      if (titleLight) titleLight.visible = false;
+      return;
+    }
+
+    const t = tc.t ?? 0;                    // 距离「糊脸」还剩多少秒（负数 = 已经怼上了）
+    const lead = Math.max(0, -t);
+    const recoil = clamp01(tc.recoil ?? 0); // 怼上后镜头往后一撤
+    // 机位：抬头盯着隧道上方那口探井（谁从上面窜下来都躲不掉）
+    camera.position.set(Math.sin(time * 0.6) * 26, CENTER3 + 16, titleX);   // three y=+16 → sim y ≈ 474（与屎同高，正对怼过来）
+    camLookTarget.set(Math.sin(time * 0.5) * 10, CENTER3 + 4, titleX + 1500);
+    camLook.lerp(camLookTarget, 1 - Math.exp(-6 * dt));
+    camera.lookAt(camLook);
+    const camX = camera.position.z;         // three z = sim x
+
+    // 镜头：一开始广角很紧，越逼近越拉广；怼上后瞬间甩开再收回
+    const fovTarget = (tc.hype ? 76 : 56) + Math.min(18, lead * 5.5) + recoil * 18;
+    camera.fov = damp(camera.fov, fovTarget, 5, dt);
+    camera.updateProjectionMatrix();
+    if (recoil > 0.01) {
+      camera.position.x += Math.sin(time * 53) * 16 * recoil;
+      camera.position.y += Math.cos(time * 47) * 12 * recoil;
+    }
+
+    // 本体位置：越近越靠前，怼上时停在镜头前 60 单位（糊满屏）
+    const sx = camX + 430 + lead * TITLE_SPEED;   // 远处 cull 掉也无所谓：越近越大
+    titleRoot.position.set(0, -TITLE_Y, sx);
+    // 正对镜头（本体是沿 -z 拉长的一条尾巴，稍微转一点更像在俯冲）
+    titleRoot.rotation.set(Math.sin(time * 2.1) * (0.04 + lead * 0.16), 0, Math.sin(time * 1.7 + 1) * (0.05 + lead * 0.2));
+    // 冲刺时本体一路放大：远处是一坨，越近越占满画面（最后被 recoil 顶回去一点）
+    const k = (tc.hype ? 1.7 : 2.0) * (1 + Math.min(1.4, lead * 1.2)) * (1 - recoil * 0.55);
+    titleBlob.scale.setScalar(k);
+    titleMouth.scale.set(150 * k, 150 * k, 30);
+    if (titleRoot.children[2]) titleRoot.children[2].scale.set(0.6 + Math.min(1.6, lead * 1.2), 0.6 + Math.min(1.6, lead * 1.2), 1);
+    // 眼睛：朝镜头看，越近瞪得越大
+    for (const e of titleEyes) {
+      e.scale.setScalar(k * (1 + recoil * 0.6));
+      e.lookAt(camera.position);
+      e.position.z = 250;
+    }
+    // 碎渣绕本体转
+    const gp = titleGrit.geometry.attributes.position;
+    for (let i = 0; i < 90; i++) {
+      const a = i * 2.4 + time * (1.4 + lead * 2);
+      const r = 90 + (i % 7) * 34;
+      gp.setXYZ(i, Math.cos(a) * r, Math.sin(a * 1.3) * r * 0.7, -60 - (i % 12) * 30);
+    }
+    gp.needsUpdate = true;
+    // 速度线：冲刺段最亮，糊上后淡掉
+    titleLines.material.opacity = clamp01(lead / 0.5) * 0.6 + recoil * 0.15;
+    const arr = titleLines.geometry.attributes.position.array;
+    const travel = (time * 900) % 300;
+    for (let i = 0; i < 72; i++) {
+      arr[i * 6 + 2] = -travel;
+      arr[i * 6 + 5] = 300 - travel;
+    }
+    titleLines.geometry.attributes.position.needsUpdate = true;
+    // 给标题屎打一盏跟拍的补光：池子的灯是按隧道装饰摆的，照不到主角
+    if (!titleLight) {
+      titleLight = new THREE.PointLight(0xffe6b0, 0, 2600, 1.2);
+      scene.add(titleLight);
+    }
+    titleLight.visible = on;
+    titleLight.position.set(0, -TITLE_Y + 210, sx + 260);
+    titleLight.intensity = (tc.hype ? 3.4 : 2.2) * (1 + Math.min(1, lead));
+    titleLight.distance = 2600;
+    // 标题屎在雾里会糊成一片，冲刺时把雾往后推，糊完再还原
+    if (!titleFogSaved) titleFogSaved = { near: scene.fog?.near ?? 0, far: scene.fog?.far ?? 0 };
+    if (scene.fog && titleFogSaved) {
+      const push = tc.hype ? 1.6 : 1.5;
+      scene.fog.near = Math.max(titleFogSaved.near, 900);
+      scene.fog.far = Math.max(titleFogSaved.far, 900) * push;
+    }
+  }
+
   /* --------------------------------- reset --------------------------------- */
   function reset(game) {
     gameRef = game || gameRef;
@@ -7555,16 +8616,17 @@ function createRenderer(canvas) {
       glowGeo.setDrawRange(0, 0);
       if (bossModel) bossModel.group.visible = false;
       for (const m of rivalModels) { m.model.group.visible = false; m.tag.visible = false; }
-      if (custom) updateCustomize(game, dt);
-      else {
+      if (custom) {
         previewRoot.visible = false;
         previewLight.visible = false;
         rimLight.intensity = 2.0;
         updateCamera(game, dt);
       }
+      if (!custom) updateTitleCharge(game, dt);
     } else {
       if (previewRoot.visible) previewRoot.visible = false;
       if (previewLight.visible) previewLight.visible = false;
+      if (titleLines) titleLines.visible = false;
       rimLight.intensity = 2.0;
       updateCamera(game, dt);
       updatePlayer(game, dt);
@@ -7649,6 +8711,8 @@ function createSplat(canvas) {
   let flashHue = 60;
   let flashColor = null;
   let flashCount = 0;
+  const films = [];            // 整屏脏膜（怼脸时糊住视线）
+  const streamHits = [];
 
   function rnd(a = 0, b = 1) { return a + Math.random() * (b - a); }
   function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
@@ -7735,6 +8799,41 @@ function createSplat(canvas) {
   }
 
   /** 把 sim 事件变成屏幕污渍 */
+  /** 射向镜头的一坨：从 (x,y) 出发一条喷流落到屏幕上炸开（标题页演出用） */
+  function stream(fromX, fromY, toX, toY, power = 1) {
+    streamHits.push({ fromX, fromY, toX, toY, t: 0, power });
+    dirty = true;
+  }
+
+  /** 糊观众一脸：全屏泼，连屎带渣带蛆（power 0..1） */
+  function faceFull(power = 1) {
+    const p = Math.max(0.2, Math.min(1.4, power));
+    // 怼在镜头正中间的一大坨（观众第一眼看到的就是它）
+    spawn(W * (0.42 + Math.random() * 0.16), H * (0.34 + Math.random() * 0.3), 7 + p * 5);
+    spawn(W * (0.18 + Math.random() * 0.12), H * (0.55 + Math.random() * 0.2), 4.5 + p * 3);
+    // 远景/近景交错的一圈大块
+    for (let i = 0; i < 8; i++) {
+      spawn(rnd(0.08, 0.92) * W, rnd(0.1, 0.9) * H, rnd(3.4, 6.2) * (0.7 + p * 0.5));
+    }
+    // 四条边各糊一条厚的（像被怼脸之后整块贴在镜头上）
+    for (let i = 0; i < 10; i++) {
+      const side = i % 4;
+      const x = side === 0 ? rnd(0, 0.1) * W : side === 1 ? rnd(0.9, 1) * W : rnd(0, 1) * W;
+      const y = side === 2 ? rnd(0, 0.08) * H : side === 3 ? rnd(0.92, 1) * H : rnd(0, 1) * H;
+      spawn(x, y, rnd(4.2, 6.6));
+    }
+    // 从上往下淌的几条粗流
+    for (let i = 0; i < 5; i++) spawn(rnd(0.12, 0.88) * W, rnd(-70, 30), rnd(3.4, 5.2));
+    // 散落的小溅点（画面别太空）
+    for (let i = 0; i < 12; i++) spawn(rnd(0.03, 0.97) * W, rnd(0.03, 0.97) * H, rnd(0.8, 1.8));
+    // 整屏一层"被糊住"的脏膜：怼脸那下不是闪光，是视线被挡住了（2.2 秒化开）
+    films.length = 0;
+    films.push({ t: 0, life: 2.2, a: 0.62 * Math.min(1, p + 0.2), seed: Math.random() * 997 });
+    flash = 1; flashCount++;
+    flashColor = 'rgba(96,72,20,';
+    dirty = true;
+  }
+
   function event(ev, game) {
     if (!ev || !game) return;
     switch (ev.type) {
@@ -7790,20 +8889,34 @@ function createSplat(canvas) {
   }
 
   function update(game, dt) {
+    if (streamHits.length) {
+      for (const h of streamHits) h.t += dt;
+      while (streamHits.length && streamHits[0].t > 0.34) streamHits.shift();
+      dirty = true;
+    }
     time += dt;
+    if (films.length) {
+      for (const f of films) f.t += dt;
+      while (films.length && films[0].t > films[0].life) films.shift();
+      dirty = true;
+    }
     sprayHeat = Math.max(0, sprayHeat - dt * 0.6);
     if (flash > 0) { flash = Math.max(0, flash - dt * 8); dirty = true; }
-    if (flash > 0 || (!lowQuality && splats.length)) dirty = true;
     const player = game?.player;
     const spraying = !!player?.spraying;
 
-    if (splats.length === 0 && !spraying && flash <= 0) {
+    if (splats.length === 0 && !spraying && !streamHits.length && !films.length) {
       if (dirty) { ctx.clearRect(0, 0, W, H); dirty = false; }
       return;
     }
-    dirty = true;
+    // 这一帧要重画了：先清屏（清完立刻把 dirty 复位——它只表示「canvas 内容已过期」，
+    // 不是「这一帧要不要画」。污渍会下滑/变干/拉丝，所以每帧都重画一遍。）
+    dirty = false;
     ctx.clearRect(0, 0, W, H);
+    // 先铺脏膜（在屎块下面）：整屏泛黄褐 + 一抹抹擦不干净的手印
+    for (const f of films) drawFilm(ctx, f);
     if (flash > 0) drawFlash(ctx, flash, flashHue, flashColor);
+    if (streamHits.length) drawStream(ctx);
     if (!lowQuality) drawLensDirt(ctx, spraying, player, dt);
 
     for (let i = splats.length - 1; i >= 0; i--) {
@@ -7829,7 +8942,9 @@ function createSplat(canvas) {
         st.len += st.grow * dt * 0.6;
       }
     }
+    dirty = false;
   }
+
 
   function blobPath(c, s) {
     c.beginPath();
@@ -7896,7 +9011,15 @@ function createSplat(canvas) {
       c.ellipse(s.x + b.dx, s.y + b.dy + b.r * 0.08, b.r * 1.14, b.r * 1.02, (b.dx + b.dy) * 0.01, 0, Math.PI * 2);
       c.fill();
     }
+    // 1.5) 湿哒哒的边缘：先铺一圈偏亮的湿光（让污渍在暗背景上也看得清）
+    c.globalAlpha = alpha * 0.5 * (1 - dryK);
+    c.fillStyle = 'rgba(150,132,64,0.55)';
+    blobPath(c, s);
+    c.strokeStyle = 'rgba(150,132,64,0.55)';
+    c.lineWidth = Math.max(2, s.base * 0.035);
+    c.stroke();
     // 2) 主体（所有圆一次填充，避免出现“咖啡杯圈”）
+    c.globalAlpha = alpha;
     c.fillStyle = bodyColor;
     blobPath(c, s);
     c.fill();
@@ -8002,6 +9125,75 @@ function createSplat(canvas) {
   }
 
   /** 整屏冲击闪：爆发瞬间刷一下（彩色/受伤红），往往只要 100~150ms */
+  /** 整屏脏膜：黄褐色一片 + 几道抹痕，随时间化开 */
+  function drawFilm(c, f) {
+    const k = clamp01(f.t / f.life);
+    const a = f.a * Math.pow(1 - k, 1.6);
+    if (a <= 0.002) return;
+    c.save();
+    const g = c.createRadialGradient(W * 0.46, H * 0.44, H * 0.05, W * 0.5, H * 0.5, H * 0.92);
+    g.addColorStop(0, `rgba(52,42,14,${(a * 0.55).toFixed(3)})`);
+    g.addColorStop(0.55, `rgba(38,30,10,${(a * 0.8).toFixed(3)})`);
+    g.addColorStop(1, `rgba(14,10,4,${(a * 1.0).toFixed(3)})`);
+    c.globalCompositeOperation = 'source-over';
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
+    // 抹痕：几道斜向的半透明脏条（像被人用手背抹了一把）
+    c.globalAlpha = a * 0.5;
+    c.strokeStyle = 'rgba(30,24,8,0.9)';
+    c.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      const y0 = H * (0.12 + i * 0.19) + Math.sin(f.seed + i) * 40;
+      c.lineWidth = 30 + i * 8;
+      c.beginPath();
+      c.moveTo(-40, y0);
+      c.bezierCurveTo(W * 0.3, y0 + 60 * Math.sin(f.seed + i), W * 0.7, y0 - 50, W + 40, y0 + 30);
+      c.stroke();
+    }
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
+  /** 冲向镜头的一股屎（0.34 秒，越过屏幕后消失；糊脸那一下由 faceFull 接管） */
+  function drawStream(c) {
+    c.save();
+    for (const h of streamHits) {
+      const k = clamp01(h.t / 0.34);
+      const u = k * k;
+      const x = h.fromX + (h.toX - h.fromX) * u;
+      const y = h.fromY + (h.toY - h.fromY) * u;
+      const w = (18 + 60 * k) * h.power;
+      const a = 1 - k * 0.55;
+      // 主体
+      c.globalAlpha = a * 0.9;
+      c.strokeStyle = '#2e2410';
+      c.lineWidth = w;
+      c.lineCap = 'round';
+      c.beginPath();
+      c.moveTo(h.fromX, h.fromY);
+      const mx = (h.fromX + x) / 2 + Math.sin(time * 30 + h.power) * 30;
+      const my = (h.fromY + y) / 2 + Math.cos(time * 24) * 30;
+      c.quadraticCurveTo(mx, my, x, y);
+      c.stroke();
+      // 亮边 + 渣
+      c.globalAlpha = a * 0.5;
+      c.strokeStyle = '#5a4a18';
+      c.lineWidth = Math.max(2, w * 0.22);
+      c.stroke();
+      c.fillStyle = '#1c1608';
+      for (let i = 0; i < 5; i++) {
+        const q = (k * (1 + i * 0.2)) % 1;
+        const bx = h.fromX + (h.toX - h.fromX) * q + Math.sin(i * 2.1 + time * 12) * 60;
+        const by = h.fromY + (h.toY - h.fromY) * q + Math.cos(i * 1.7 + time * 9) * 60;
+        c.beginPath();
+        c.arc(bx, by, 5 + i * 3, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.globalAlpha = 1;
+    c.restore();
+  }
+
   function drawFlash(c, k, hue, override) {
     c.save();
     const cx = W / 2, cy = H / 2;
@@ -8020,6 +9212,8 @@ function createSplat(canvas) {
     c.beginPath();
     c.arc(cx, cy, 90 + (1 - k) * 160, 0, Math.PI * 2);
     c.fill();
+    c.globalCompositeOperation = 'source-over';
+    c.globalAlpha = 1;
     c.restore();
   }
 
@@ -8069,11 +9263,16 @@ function createSplat(canvas) {
 
   return {
     event,
+    faceFull,
+    stream,
+    get streaming() { return streamHits.length; },
     update,
-    reset() { splats = []; sprayHeat = 0; flash = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
+    reset() { splats = []; films.length = 0; sprayHeat = 0; flash = 0; streamHits.length = 0; ctx.clearRect(0, 0, W, H); dirty = false; },
     clear() { this.reset(); },
     setQuality(q) { lowQuality = q === 'low'; },
     get count() { return splats.length; },
+    get items() { return splats; },
+    get film() { return films.length ? films[0].a * Math.pow(1 - films[0].t / films[0].life, 1.6) : 0; },
     get heat() { return sprayHeat; },
     get flash() { return flash; },
     get flashCount() { return flashCount; },
@@ -9563,6 +10762,35 @@ function createAudio() {
     }
   }
 
+  /* ---- 下水道拷问：一张嘴从水里冒出来 / 答完被吐一脸 ---- */
+  function quizOpenSfx(ev, t) {
+    // 气泡咕嘟 + 深水下的闷响，配合 DOM 里那张嘴浮现
+    noise(t, sfxBus, 0.5, { type: 'lowpass', freq: 420, freqTo: 160, q: 0.9, peak: 0.14, attack: 0.06, release: 0.4 });
+    subBoom(t, sfxBus, 90, 42, 0.6, 0.16, 1.2);
+    for (let i = 0; i < 4; i++) {
+      const tt = t + 0.05 + i * 0.08;
+      tone(tt, sfxBus, mtof(52 + (i % 3) * 7), 0.12, {
+        type: 'sine', peak: 0.05, attack: 0.005, release: 0.1, glideTo: mtof(70 + (i % 3) * 7),
+      });
+    }
+  }
+
+  function quizResultSfx(ev, t) {
+    const good = (ev.res?.fuel ?? 0) > 0 || (ev.res?.hp ?? 0) > 0;
+    if (good) {
+      // 赏你一口：上行三连音 + 亮钟
+      const root = 72;
+      [0, 4, 7, 12].forEach((d, i) => {
+        bellVoice(t + i * 0.07, sfxBus, mtof(root + d), 0.7, 0.055);
+      });
+      tone(t + 0.28, sfxBus, mtof(root + 12), 0.3, { type: 'sine', peak: 0.035, attack: 0.005, release: 0.25 });
+    } else {
+      // 喷一脸：暴力噪声 + 低频砸
+      noise(t, sfxBus, 0.45, { type: 'bandpass', freq: 1800, freqTo: 420, q: 1.1, peak: 0.22, attack: 0.005, release: 0.38 });
+      subBoom(t, sfxBus, 120, 40, 0.5, 0.2, 1.6);
+    }
+  }
+
   function flavorSfx(ev, t) {
     const txt = String(ev.text || '');
     let h = 0;
@@ -9570,6 +10798,21 @@ function createAudio() {
     const f = mtof(76 + h * 2);
     bellVoice(t, sfxBus, f, 0.9, 0.04);
     tone(t, sfxBus, f * 1.5, 0.2, { type: 'sine', peak: 0.02, attack: 0.005, release: 0.16 });
+  }
+
+  /** 标题页：远处井盖「咕嘟」酝酿（1 秒渐强） */
+  function titleRumbleSfx(ev, t) {
+    const dur = Math.max(0.3, Number(ev && ev.dur) || 1.2);
+    noise(t, sfxBus, dur, { type: 'lowpass', freq: 220, freqTo: 520, q: 0.9, peak: 0.1, attack: dur * 0.7, release: dur * 0.3 });
+    subBoom(t, heavyDest(), 46, 30, dur, 0.08, 1.0);
+  }
+
+  /** 标题页：窜稀扑面 —— 低频爆 + 呼啸 + 湿漉漉的溅射 */
+  function titleBlastSfx(ev, t) {
+    const p = clamp(Number(ev && ev.power) || 1, 0, 1.6);
+    subBoom(t, heavyDest(), 140, 28, 0.75, 0.3 * p, 2.0);
+    noise(t, sfxBus, 0.9, { type: 'bandpass', freq: 2600, freqTo: 320, q: 0.7, peak: 0.26 * p, attack: 0.004, release: 0.8 });
+    noise(t + 0.18, sfxBus, 0.5, { type: 'lowpass', freq: 900, freqTo: 180, q: 1.4, peak: 0.14 * p, attack: 0.01, release: 0.45 });
   }
 
   function playEvent(ev) {
@@ -9649,6 +10892,18 @@ function createAudio() {
           break;
         case 'flavor':
           if (rateOk('flavor', 0.35) && sfxGuard()) flavorSfx(ev, t);
+          break;
+        case 'quizOpen':
+          if (sfxGuard()) quizOpenSfx(ev, t);
+          break;
+        case 'quizResult':
+          if (sfxGuard()) quizResultSfx(ev, t);
+          break;
+        case 'titleRumble':
+          if (sfxGuard()) titleRumbleSfx(ev, t);
+          break;
+        case 'titleBlast':
+          if (sfxGuard()) titleBlastSfx(ev, t);
           break;
         default:
           break; // 容忍未知事件
@@ -10442,6 +11697,131 @@ function pickUpgrade(game, id) {
   return game.upgrades[id];
 }
 
+/* ------------------------------ 下水道拷问 ------------------------------ */
+/*
+ * 战役模式专属（冲刺模式不弹）。到进度点触发，弹窗期间 sim 冻结，
+ * 玩家二选一后由 applyQuizChoice 把结果写回 game.events。
+ * 题库与出题规则在 quiz.js，这里只负责「什么时候弹 / 怎么结算」。
+ */
+
+/** 每张图最多问几道（按关卡内进度平均分布） */
+const QUIZ_PER_LEVEL = 3;
+
+/** 60 秒冲刺一局时间短，问少了不中断节奏，问多了只剩打扰 */
+const QUIZ_PER_SPRINT = 2;
+
+/** 教学关要一步步带人学操作，只在快冲线时问一次当彩蛋 */
+const QUIZ_PER_TUTORIAL = 1;
+
+/** 每个进度点 [起始, 结束] 外扩多少比例触发（避免正好卡在点上） */
+const QUIZ_BAND = 0.02;
+
+/** 本关的拷问配额（冲刺少一道，教程只问一次） */
+function quizQuota(game) {
+  const w = game?.world;
+  if (!w) return QUIZ_PER_LEVEL;
+  if (w.tutorial) return QUIZ_PER_TUTORIAL;
+  if (w.sprint) return QUIZ_PER_SPRINT;
+  return QUIZ_PER_LEVEL;
+}
+
+/** 本局还没问过的进度点（0 起） */
+function quizNextIndex(game) {
+  const w = game.world;
+  if (!w) return -1;
+  if (!Number.isInteger(w.quizAsked)) w.quizAsked = 0;
+  // 教程和冲刺只有一个触发位置：问过就完事，否则会「触发点一直成立 → 连着弹」
+  if (w.tutorial || w.sprint) return w.quizAsked < quizQuota(game) ? 0 : -1;
+  const quota = quizQuota(game);
+  return w.quizAsked < quota ? w.quizAsked : -1;
+}
+
+/** 进度是否已进入第 i 个拷问点 */
+function quizReached(game, i) {
+  const w = game.world;
+  if (!w || !(w.finishX > 0)) return false;
+  const quota = quizQuota(game);
+  // 教程关有一步步的引导要跟，前面插嘴会打乱节奏：只在最后一段（冲线前）问
+  const at = w.tutorial
+    ? w.finishX * 0.86
+    : ((i + 0.5) / quota) * w.finishX;
+  const band = w.finishX * QUIZ_BAND;
+  return w.player.x >= at - band;
+}
+
+/** 由 main.js 调：当前该问的是第几个拷问点，没有则 -1 */
+function nextQuizIndex(game) {
+  const i = quizNextIndex(game);
+  if (i < 0 || !quizReached(game, i)) return -1;
+  return i;
+}
+
+/** 本关已经问过几道（HUD 显示） */
+function quizAskedCount(game) {
+  return game?.world?.quizAsked || 0;
+}
+
+/** 玩家答完：把结果结算进玩家状态，并广播 quizResult 事件 */
+function applyQuizChoice(game, question, choice, opts) {
+  const w = game.world;
+  if (!w || !question) return null;
+  const p = w.player;
+  const res = choice === 'yes' ? question.yes : question.no;
+  if (!res) return null;
+
+  const gains = { fuel: 0, hp: 0, filth: 0, score: 0 };
+  const before = { fuel: p.fuel, hp: p.hp };
+
+  if (res.fuel > 0) gains.fuel = Math.min(res.fuel, PHYS.FUEL_MAX - p.fuel);
+  if (res.fuel < 0) gains.fuel = Math.max(res.fuel, -p.fuel);
+  p.fuel = clamp(p.fuel + (res.fuel || 0), 0, PHYS.FUEL_MAX);
+  gains.fuel = p.fuel - before.fuel;
+
+  if (res.hp < 0 && p.hp + res.hp <= 0) {
+    // 拷问不直接打死人：最少留 1 血
+    gains.hp = 1 - p.hp;
+  } else {
+    gains.hp = (res.hp || 0) > 0
+      ? Math.min(res.hp, PHYS.HP_MAX - p.hp)
+      : Math.max(res.hp || 0, -p.hp + 1);
+  }
+  p.hp = clamp(p.hp + (res.hp || 0), 1, PHYS.HP_MAX);
+  if (p.hp < before.hp) p.hitFlash = 1;
+
+  gains.filth = res.filth || 0;
+
+  // 拷问记账：答了几道、认了几次、赖了几次、净赚/净亏多少（结算页要用）
+  if (!game.stats.quiz) game.stats.quiz = { asked: 0, yes: 0, no: 0, net: 0, worst: null };
+  const qs = game.stats.quiz;
+  qs.asked += 1;
+  if (choice === 'yes') qs.yes += 1; else qs.no += 1;
+  const net = gains.fuel + gains.hp - gains.filth;
+  qs.net += net;
+  if (!qs.worst || net < qs.worst.net) {
+    qs.worst = { qid: question.id, tag: question.tag || '', net };
+  }
+
+  // opts.silent：层叠追问的第一层——记账但不占拷问次数、不额外加分，
+  // 免得一关「问 3 道」变成「问 6 道」
+  if (!opts?.silent) {
+    w.quizAsked = (w.quizAsked || 0) + 1;
+    const bonus = 120;
+    game.score += bonus;
+    gains.score = bonus;
+  }
+  game.events.push({
+    type: 'quizResult',
+    qid: question.id,
+    choice,
+    res: gains,
+    splash: !!res.splash,
+    text: res.text || '',
+    silent: !!opts?.silent,
+    x: p.x, y: p.y, z: p.z,
+  });
+  return gains;
+}
+
 /* 泳姿手感修正（由 main.js 写入 game.settings.stroke；纯 sim 运行时默认 free） */
 const STROKE_MUL = {
   free:   { cruise: 1.05, lat: 1.00, vert: 1.00, spray: 1.00 },
@@ -10457,7 +11837,8 @@ function updateSim(game, input, dt) {
   // 帧率无关：所有运动都用 dt 积分（固定步长 1/60 时最稳，但不依赖它）。
   input = input || {};
   if (!game.stats) game.stats = {};
-  if (!game.flags) game.flags = { bossIntro: false, bossDown: false };
+  if (!game.flags) game.flags = { bossIntro: false, bossDown: false, quiz: false };
+  if (game.flags.quiz === undefined) game.flags.quiz = false;
   game.player = w.player; // 保持 game.player 与 world.player 同引用
 
   w.elapsed += dt;
@@ -10492,6 +11873,16 @@ function updateSim(game, input, dt) {
   sanitize(game);
 
   game.progress = clamp(w.player.x / w.finishX, 0, 1);
+
+  // 下水道拷问：所有模式都会问（战役 / 冲刺 / 教程），到一个进度点就挂起，
+  // main.js 看到 flags.quiz 就跳 quiz 场景。冲刺模式配额少一道。
+  if (!game.noQuiz && !w.finished && !game.dead && !game.flags.quiz) {
+    const qi = quizNextIndex(game);
+    if (qi >= 0 && quizReached(game, qi)) {
+      game.flags.quiz = qi;
+      game.events.push({ type: 'quizCall', index: qi, x: w.player.x, y: w.player.y, z: w.player.z });
+    }
+  }
 
   // 完赛判定
   if (!w.raceOver && w.player.x >= w.finishX) {
@@ -11549,6 +12940,13 @@ function finishRun(game, cause) {
         lost: !!w.player.briefLost,
         liters: Math.round(game.stats.sprayLiters ?? 0),
       },
+      quiz: game.stats.quiz ? {
+        asked: game.stats.quiz.asked,
+        yes: game.stats.quiz.yes,
+        no: game.stats.quiz.no,
+        net: Math.round(game.stats.quiz.net),
+        worst: game.stats.quiz.worst,
+      } : null,
     },
   };
   game.events.push({ type: 'finish', result: game.result });
@@ -11649,10 +13047,240 @@ function bossActive(game) {
   __exp.UPGRADES = UPGRADES;
   __exp.rollUpgradeChoices = rollUpgradeChoices;
   __exp.pickUpgrade = pickUpgrade;
+  __exp.QUIZ_PER_LEVEL = QUIZ_PER_LEVEL;
+  __exp.QUIZ_PER_SPRINT = QUIZ_PER_SPRINT;
+  __exp.QUIZ_PER_TUTORIAL = QUIZ_PER_TUTORIAL;
+  __exp.quizQuota = quizQuota;
+  __exp.quizReached = quizReached;
+  __exp.nextQuizIndex = nextQuizIndex;
+  __exp.quizAskedCount = quizAskedCount;
+  __exp.applyQuizChoice = applyQuizChoice;
   __exp.updateSim = updateSim;
   __exp.comboMult = comboMult;
   __exp.hurtPlayer = hurtPlayer;
   __exp.bossActive = bossActive;
+};
+
+__mods["titleAttract"] = function (__exp, __req) {
+// ============================================================================
+// titleAttract.js —— 标题页开场演出（编排层）
+// 一进游戏就炸：镜头怼在隧道里，远处一口探井「噗」地窜出一泡大屎，
+// 一路喷着粪直冲镜头 —— 怼满屏 —— 屏幕糊烂、标题砸下来。
+// 之后每 8 秒来一发（后台时暂停，不白烧 CPU）。
+//
+// 分工：
+//   main.js          每帧调 update()，把 game.titleCharge = s.charge 交给渲染层（3D）
+//   ui.js            读 s.phase 驱动 DOM（警报、字幕、标题炸裂）+ 接收分段里的「喷一脸」脚本
+//   render3d.js      读 game.titleCharge 画 3D 冲刺
+//   splat.js         屏幕脏污（全屏糊）
+// 本模块不 import 任何游戏模块，纯状态机 + 回调，方便无浏览器测试（test/smoke.mjs）。
+// ============================================================================
+
+/** 开场脚本（只描述时机和台词；砸屏/闪白由 ui 落地，3D 由渲染层读 charge） */
+const ATTRACT_BEATS = [
+  { t: -2.55, kind: 'caption', text: '下水道 · 凌晨三点' },
+  { t: -2.25, kind: 'warn' },
+  { t: -1.75, kind: 'caption', text: '井盖在动……' },
+  { t: -0.85, kind: 'caption', text: '有人要窜稀了！' },
+  { t: 0.00, kind: 'impact' },      // 糊脸：全屏脏污 + 震屏 + 冲击音 + 标题砸下来
+  { t: 0.05, kind: 'caption', text: '砰！！！' },
+  { t: 0.14, kind: 'slam' },
+  { t: 0.72, kind: 'menu' },        // 菜单浮出
+  { t: 1.25, kind: 'second' },      // 第二发：再糊观众一脸
+  { t: 2.05, kind: 'second' },      // 第三发：不服？再来
+];
+
+function createTitleAttract({ rand = Math.random } = {}) {
+  const s = {
+    phase: 'idle',          // idle | charge | hit | hype
+    t: 0,                   // 当前片段已过的秒数（负数 = 离糊脸还剩多少秒）
+    charge: { on: false, t: 0, recoil: 0, hype: false },
+    counts: { charge: 0, hit: 0, slam: 0, impact: 0, second: 0, caption: 0 },
+    hypeAt: null,           // 最近一次高潮时的 s.t（测试用）
+    hypeDur: 6,             // 本发高潮持续多久（下一次冲刺接上）
+  };
+
+  let mode = 'full';        // full | loop（停在标题页就一直循环）
+  let events = [];          // 待 UI 处理的脚本（drain 后清空）
+  let beatIndex = 0;        // 播到第几条 beat
+  let intro = true;         // 第一发（准点怼脸，保证一进来就炸）
+  let scriptWait = 2.1;     // 高潮后到下一发的间隔（届时警报条会先回来预告）
+  let nextHypeDur = 2.1;
+  let hitThisTick = false;  // 本帧是否刚好怼上
+  let pausedClock = false;  // 调试/截图用：冻结时间（事件仍会按已排的时间点吐）
+
+  /* ------------------------------ 节奏 ------------------------------ */
+  /** 下一发：提前量 len 秒后怼脸，其中 0..end 秒是"高速冲刺"段（体积暴涨） */
+  function nextProb() {
+    if (intro) return { len: 1.9, end: 0.9, hype: 3.0 };
+    const roll = rand();
+    if (roll < 0.55) return { len: 1.9, end: 0.9, hype: 3.0 };     // 标准冲镜
+    if (roll < 0.85) return { len: 1.5, end: 0.6, hype: 2.3 };     // 中速
+    return { len: 1.2, end: 0.4, hype: 1.6 };                      // 快怼
+  }
+
+  /**
+   * @param toHit 距离糊脸还剩多少秒（0 = 本帧就怼上）
+   * @param opts.count 是否计入冲刺/糊脸次数（begin/beginHit 手工开场时由调用方统计）
+   */
+  function reset(toHit = 0, opts = {}) {
+    const count = opts.count !== false;
+    events.length = 0;
+    beatIndex = 0;
+    s.phase = 'charge';
+    s.t = toHit;
+    s.charge = { on: true, t: s.t, recoil: 0, hype: false };
+    if (count) s.counts.charge++;
+    if (toHit === 0 && opts.events !== false) {
+      events.push({ type: 'impact' }, { type: 'slam' }, { type: 'menu' });
+      if (count) s.counts.impact++;
+    }
+  }
+
+  function endHype() {
+    s.phase = 'hype';
+    s.charge = { on: false, t: 0, recoil: 0, hype: false };
+    s.hypeAt = s.t;
+    s.hypeDur = nextHypeDur;
+    scriptWait = Math.max(1.4, nextHypeDur - 0.2);
+  }
+
+  function advance() {
+    const p = nextProb();
+    nextHypeDur = p.hype;
+    reset(-p.len);
+    if (intro) intro = false;
+  }
+
+  /* ------------------------------ 对外 ------------------------------ */
+  const api = {
+    state: s,
+    beats: ATTRACT_BEATS,
+
+    /** 是否循环（停在标题页 = true；玩家点了开始 = false） */
+    setLoop(v) { mode = v ? 'loop' : 'full'; },
+
+    /**
+     * 进入标题页时调用。
+     * reduce=true（系统要求减少动态）：不做冲镜，直接高潮。
+     * replay=true（已看过开场 / ?replay=1）：跳过冲镜，1 秒内就能按开始。
+     */
+    begin({ reduce = false, replay = false } = {}) {
+      mode = 'loop';
+      intro = true;
+      nextHypeDur = 3.0;
+      if (reduce) {
+        // 系统要求减少动态：不冲镜，直接高潮（标题已就位）
+        s.phase = 'hype';
+        s.charge = { on: false, t: 0, recoil: 0, hype: false };
+        s.hypeAt = 0;
+        beatIndex = ATTRACT_BEATS.length;
+        events = [{ type: 'impact' }, { type: 'slam' }, { type: 'menu' }];
+        return;
+      }
+      if (replay) {
+        // 再次回到标题页（已经看过开场）：不重放冲镜，直接从"糊完"那一刻起，
+        // 标题和菜单立刻在场 —— 老玩家不用每次等 2 秒。
+        reset(0, { events: false });
+        s.phase = 'hit';
+        s.charge = { on: false, t: 0, recoil: 0, hype: false };
+        events = [{ type: 'impact' }, { type: 'slam' }, { type: 'menu' }];
+        return;
+      }
+      reset(-1.9, { events: false });   // 开场：镜头里先没有脏东西，等冲刺再喷（1.9 秒后糊脸）
+    },
+
+    /** 直接怼脸（当前帧就是糊脸那一瞬；调试/用户要求"再来一发"用） */
+    beginHit() {
+      mode = 'loop';
+      intro = false;
+      reset(0);
+    },
+
+    /** 玩家点了开始/教程/冲刺等：演出收尾，别再糊屏 */
+    dismiss() {
+      mode = 'full';
+      endHype();
+      beatIndex = ATTRACT_BEATS.length;   // 本发剩下的脚本（补喷/菜单）全部作废
+      events.length = 0;
+    },
+
+    /** 把下一次冲镜提前（用户/调试「再来一发」） */
+    trigger() {
+      mode = 'loop';
+      intro = false;
+      advance();
+      return s.t;
+    },
+
+    /**
+     * 调试/截图：把时间定在某个位置（负 = 冲刺中，0 = 糊脸那一瞬）。
+     * 只调节点不触发副作用——下一次 update 会把到点的脚本一次性吐出来。
+     */
+    seek(t, { pause = false } = {}) {
+      mode = 'loop';
+      intro = false;
+      pausedClock = !!pause;
+      reset(t, { events: t >= 0 });
+      if (t >= 0) { beatIndex = 0; reset(t, { events: false }); }
+      return s.t;
+    },
+    setPausedClock(v) { pausedClock = !!v; },
+
+    /** UI 取走待落地脚本 */
+    drain() {
+      const out = events;
+      events = [];
+      return out;
+    },
+
+    /** 本帧是否刚好怼上镜头（读取后清空） */
+    consumeHit() { const v = hitThisTick; hitThisTick = false; return v; },
+
+    /**
+     * 由主循环每帧调用（无定时器）。
+     * @returns 本次需要 UI 处理的脚本事件
+     */
+    update(dt) {
+      if (s.phase === 'idle') return [];
+      if (!pausedClock) s.t += dt;
+
+      if (s.phase === 'charge') {
+        s.charge = { on: true, t: s.t, recoil: 0, hype: false };
+        if (s.t >= 0) {
+          s.phase = 'hit';
+          s.charge = { on: true, t: s.t, recoil: 1, hype: false };
+          hitThisTick = true;
+          s.counts.hit++;
+        }
+      } else if (s.phase === 'hit') {
+        // 怼上后 0.25 秒：镜头后撤、屎缩回去
+        const rec = Math.max(0, 1 - s.t / 0.25);
+        s.charge = { on: true, t: s.t, recoil: rec, hype: false };
+        if (s.t > 0.3) endHype();
+      }
+
+      // 脚本推进：到点就抛事件
+      while (beatIndex < ATTRACT_BEATS.length && s.t >= ATTRACT_BEATS[beatIndex].t) {
+        const b = ATTRACT_BEATS[beatIndex++];
+        s.counts[b.kind] = (s.counts[b.kind] || 0) + 1;
+        events.push(b);
+      }
+
+      // 循环：脚本播完 → 等 1.15 秒 → 下一发
+      if (mode === 'loop' && s.phase === 'hype' && beatIndex >= ATTRACT_BEATS.length && s.t - s.hypeAt > scriptWait) {
+        advance();
+      }
+      const out = events;
+      events = [];
+      return out;
+    },
+  };
+
+  return api;
+}
+  __exp.ATTRACT_BEATS = ATTRACT_BEATS;
+  __exp.createTitleAttract = createTitleAttract;
 };
 
 __mods["ui"] = function (__exp, __req) {
@@ -11725,7 +13353,7 @@ const UPGRADE_META = {
   armor:  { name: '防溅皮', icon: '🛡' },
 };
 
-function createUI(root, handlers = {}) {
+function createUI(root, handlers = {}, opts = {}) {
   root.innerHTML = '';
   const screen = el('div', 'screen');
   root.appendChild(screen);
@@ -11736,6 +13364,12 @@ function createUI(root, handlers = {}) {
   let bootRef = null;        // boot 缓存
   let helpOpen = false;
   let hudVisible = true;
+  // 标题页开场演出（main 注入 createTitleAttract 实例 + 屏幕脏污层；不注入则退化成静态标题）
+  const attract = opts.attract || null;
+  const splat = opts.splat || null;
+  const audio = opts.audio || null;
+  let titleRef = null;       // 标题页 DOM 句柄（每次 showTitle 重建）
+  let captionTimer = 0;
 
   const call = (name, ...args) => {
     const fn = handlers[name];
@@ -11750,6 +13384,7 @@ function createUI(root, handlers = {}) {
     mode = nextMode;
     hud = null;
     bootRef = null;
+    titleRef = null;
     helpOpen = false;
     root.classList.remove('is-playing');
     if (nextMode === 'play') root.classList.add('is-playing');
@@ -11834,27 +13469,32 @@ function createUI(root, handlers = {}) {
    * ======================================================================== */
   function showTitle() {
     clear('title');
+    helpOpen = false;
     screen.innerHTML = `
       <div class="title-screen">
         <div class="title-shade"></div>
+        <div class="title-vignette" aria-hidden="true"></div>
+        <div class="title-warn" aria-hidden="true">
+          <span class="tw-tape"></span><span class="tw-tape b"></span>
+          <span class="tw-text">⚠ 前方高能 · 有人窜稀 <em class="mono">PIPE OVERFLOW</em></span>
+        </div>
         <div class="title-top">
           <div class="brand-line"><i class="brand-dot"></i> DSD <span class="dim">/ 下水道文娱</span></div>
-          <div class="title-meta mono">VER 2.0.0 · 3D CHASE CAM</div>
+          <div class="title-meta mono">VER 2.1.0 · 3D CHASE CAM</div>
         </div>
         <div class="title-hero">
           <div class="title-kicker"><i></i> 国产3A · 喷屎游泳竞速 <i></i></div>
-          <h1 class="game-title">粪涌向前</h1>
+          <h1 class="game-title" data-text="粪涌向前">粪涌向前</h1>
           <div class="title-en">DEEP<span class="thin">SEA</span>DELUGE</div>
           <div class="title-tagline">吃得越多，喷得越炸，也越沉。</div>
         </div>
+        <div class="title-caption" aria-live="polite"></div>
         <div class="title-menu"></div>
         <div class="title-side">
-          <div class="side-label mono">CAMPAIGN</div>
-          <div class="side-big">三关</div>
+          <div class="side-label mono">CAMPAIGN · 三关</div>
           <div class="side-levels">臭水大坝 · 生鲜市场 · 马桶神殿</div>
-          <div class="side-divider"></div>
           <div class="side-quote">“万物终将归于马桶。”</div>
-          <div class="side-credit mono">WEBGL 3D + WEBAUDIO · 0 依赖</div>
+          <div class="side-credit mono">WEBGL 3D · WEBAUDIO · 0 依赖</div>
         </div>
         <div class="title-watermark mono" aria-hidden="true">DELUGE</div>
         <div class="help-card">
@@ -11879,28 +13519,142 @@ function createUI(root, handlers = {}) {
         </div>
       </div>`;
 
+    // ---- 开场演出所需的 DOM 句柄（每次重进标题页都重绑） ----
+    titleRef = {
+      screen,
+      hero: screen.querySelector('.title-hero'),
+      warn: screen.querySelector('.title-warn'),
+      caption: screen.querySelector('.title-caption'),
+      menuEl: screen.querySelector('.title-menu'),
+      side: screen.querySelector('.title-side'),
+    };
+    screen.classList.add('is-charging');
+    screen.classList.remove('is-slammed', 'is-menu', 'is-second');
+    screen.querySelectorAll('.title-hero, .title-menu, .title-side').forEach((n) => n.classList.add('boot-hidden'));
+    // hero 单独处理：走 heroCharge / heroSlam 两段动画（见 ui.css）
+    titleRef.hero.classList.remove('boot-hidden');
+
+    // 减少动态 / ?replay=1：已看过开场 → 直接高潮，不再从头冲一次
+    const reduce = (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+      || /(?:^|[?&])motion=reduce(?:&|$)/.test(location.search);
+    const replay = /(?:^|[?&])replay=1(?:&|$)/.test(location.search) || sessionStorage.getItem('fyyx.introSeen') === '1';
+    try { sessionStorage.setItem('fyyx.introSeen', '1'); } catch { /* file:// 可能没有 */ }
+    attract?.begin({ reduce, replay });
+
     const menu = screen.querySelector('.title-menu');
-    const start = mkBtn('btn-primary btn-lg', '<span class="btn-main">开始游戏</span><span class="btn-sub mono">SELECT SWIMMER · ENTER</span>', () => call('onCustomize'));
-    const tut = mkBtn('', '<span class="btn-main">新手教程</span><span class="btn-sub mono">TUTORIAL</span>', () => call('onTutorial'));
+    const start = mkBtn('btn-primary btn-lg', '<span class="btn-main">开始游戏</span><span class="btn-sub mono">SELECT SWIMMER · ENTER</span>', () => { attract?.dismiss(); call('onCustomize'); });
+    const tut = mkBtn('', '<span class="btn-main">新手教程</span><span class="btn-sub mono">TUTORIAL</span>', () => { attract?.dismiss(); call('onTutorial'); });
     const help = mkBtn('', '<span class="btn-main">操作说明</span><span class="btn-sub mono">HOW TO PLAY</span>', () => {
       helpOpen = !helpOpen;
       screen.classList.toggle('help-open', helpOpen);
     });
-    const mute = mkBtn('', muteMarkup(), () => call('onToggleMute'));
-    const sprintBtn = mkBtn('btn-primary btn-lg', '<span class="btn-main">勇闯下水道</span><span class="btn-sub mono">SEWER RUN · 60S</span>', () => call('onSprint'));
+    const mute = mkBtn('', muteMarkup(), () => { call('onToggleMute'); attract?.dismiss?.(); });
+    const sprintBtn = mkBtn('btn-run', '<span class="btn-main">勇闯下水道</span><span class="btn-tag mono">60S</span>', () => { attract?.dismiss(); call('onSprint'); });
     menu.appendChild(sprintBtn);
     menu.appendChild(start);
     menu.appendChild(tut);
-    menu.appendChild(help);
-    menu.appendChild(mute);
+    const row = el('div', 'menu-row');
+    row.appendChild(help);
+    row.appendChild(mute);
+    menu.appendChild(row);
     const note = el('div', 'menu-note mono');
-    note.textContent = 'ENTER / 点击按钮开始 · 零外部素材 · 100% 现场合成';
+    note.textContent = 'ENTER / 点击开始 · 零外部素材 · 100% 现场合成';
     menu.appendChild(note);
+    // 开头 3 秒点菜单不会误触（正在炸）
+    if (!replay && !reduce) menu.style.pointerEvents = 'none';
+    else screen.classList.add('is-slammed', 'is-menu');
 
     screen.querySelector('.help-close')?.addEventListener('click', () => {
       helpOpen = false;
       screen.classList.remove('help-open');
     });
+  }
+
+  /* ---------------- 开场演出：脚本落地（被 main 每帧 update 驱动） ---------------- */
+  function playTitleEvent(b) {
+    const r = titleRef;
+    if (!r) return;
+    switch (b.kind) {
+      case 'warn': {
+        r.screen.classList.add('is-charging');
+        break;
+      }
+      case 'impact': {
+        // 糊脸：全屏脏污 + 冲击闪 + 震屏 + 警报条炸开
+        // 先朝镜头正中间喷一股（0.3 秒穿过画面），再整屏泼开
+        splat?.stream?.(800, 470, 760, 430, 1.4);
+        splat?.faceFull?.(1);
+        r.warn.classList.remove('hit');
+        void r.warn.offsetWidth;
+        r.warn.classList.add('hit');
+        r.screen.classList.remove('is-charging', 'is-second');
+        break;
+      }
+      case 'slam': {
+        r.hero.classList.remove('hero-charge');
+        r.hero.classList.add('hero-slam');
+        r.screen.classList.add('is-slammed');
+        r.menuEl.style.pointerEvents = '';
+        break;
+      }
+      case 'menu': {
+        r.screen.classList.add('is-menu');
+        r.screen.querySelectorAll('.boot-hidden').forEach((n) => n.classList.remove('boot-hidden'));
+        r.menuEl.querySelector('.btn-primary')?.classList.add('menu-zoom');
+        break;
+      }
+      case 'second': {
+        // 第二发：直接糊观众一脸（这次没喷到屏幕，喷到了你）
+        splat?.faceFull?.(0.85);
+        r.screen.classList.remove('is-second');
+        void r.screen.offsetWidth;
+        r.screen.classList.add('is-second');
+        break;
+      }
+      case 'caption': {
+        showCaption(b.text);
+        break;
+      }
+      default: break;
+    }
+  }
+
+  function showCaption(text) {
+    const r = titleRef;
+    if (!r) return;
+    r.caption.textContent = text;
+    r.caption.classList.toggle('top', /井盖|窜稀|^\.\.\./.test(text) || (attract && attract.state.charge?.on && attract.state.charge.t < 0));
+    r.caption.classList.remove('show');
+    // 强制重排以重播动画
+    void r.caption.offsetWidth;
+    r.caption.classList.add('show');
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => r.caption?.classList.remove('show'), 1500);
+  }
+
+  function updateTitleAttract(game, dt) {
+    // 离开标题页时收尾（相机 FOV / 3D 演出 / 字幕定时器一起复位）
+    if (mode !== 'title' || !titleRef) {
+      clearTimeout(captionTimer);
+      game.titleCharge = { on: false, t: 0, recoil: 0, hype: false };
+      return;
+    }
+    if (!attract) return;
+    const evs = attract.update(dt);   // 注意：update() 本身就是取走事件（内部已经清空）
+    if (evs.length) {
+      for (const b of evs) playTitleEvent(b);
+      // 音效挂在这里一起发
+      if (evs.some((b) => b.kind === 'impact')) audio?.playEvent?.({ type: 'titleBlast', power: 1 });
+      if (evs.some((b) => b.kind === 'second')) audio?.playEvent?.({ type: 'titleBlast', power: 0.7 });
+      if (evs.some((b) => b.kind === 'warn')) audio?.playEvent?.({ type: 'titleRumble', dur: 1.3 });
+    }
+    // 冲刺阶段：标题先被压扁/悬着，等着糊脸
+    const c = attract.state.charge;
+    if (c?.on && c.t < 0) titleRef.screen.classList.add('is-charging');
+    // 预告「再喷一发」的进度条
+    if (titleRef.warn) titleRef.warn.style.setProperty('--charge', String(Math.max(0, Math.min(1, c?.on ? (c.t + 2.2) / 2.2 : 0))));
+    // 3D 演出交给渲染层
+    game.titleCharge = attract.state.charge;
   }
 
   /* ==========================================================================
@@ -12353,9 +14107,28 @@ function createUI(root, handlers = {}) {
       briefMood = 'dirty';
     }
 
+    // —— 审问报告：这局被问了几道、认了几次、赖了几次 ——
+    const quiz = stats.quiz ?? null;
+    const quizAsked = quiz?.asked ?? 0;
+    const quizYes = quiz?.yes ?? 0;
+    const quizNo = quiz?.no ?? 0;
+    const quizNet = quiz?.net ?? 0;
+    let quizTitle = '一局没被问，运气不错';
+    let quizTier = '躲过一劫';
+    let quizMood = 'clean';
+    if (quizAsked > 0) {
+      const rate = quizYes / quizAsked;
+      if (rate >= 0.9) { quizTitle = '脸皮厚过隧道顶'; quizTier = '全认战神'; quizMood = 'shameless'; }
+      else if (rate <= 0.1) { quizTitle = '嘴比钢门还硬'; quizTier = '死不认账'; quizMood = 'stubborn'; }
+      else if (quizNet >= 40) { quizTitle = '它在你这儿吃了亏'; quizTier = '谈判高手'; quizMood = 'winner'; }
+      else if (quizNet <= -40) { quizTitle = '被它按在地上问'; quizTier = '全交代了'; quizMood = 'lost'; }
+      else { quizTitle = '半认半赖，油滑得很'; quizTier = '老油条'; quizMood = 'sly'; }
+    }
+    const quizWorst = quiz?.worst;
+
     screen.style.setProperty('--accent', rating.color || PALETTE.gold);
     screen.innerHTML = `
-      <div class="results-screen">
+      <div class="results-screen${quizAsked > 0 ? ' has-quiz' : ''}">
         <div class="res-grid-bg" aria-hidden="true"></div>
         <div class="res-card">
           <header class="res-head">
@@ -12413,6 +14186,24 @@ function createUI(root, handlers = {}) {
               <div class="brief-meta mono">本局喷射 ${formatNum(brief.liters ?? 0)} 升 · 完整度 ${briefPct}%</div>
             </div>
           </div>
+
+          ${quizAsked > 0 ? `
+          <div class="brief-report quiz-report ${quizMood}">
+            <div class="brief-thumb">
+              <span class="brief-emoji">👄</span>
+              <span class="brief-pct mono">${quizAsked}</span>
+            </div>
+            <div class="brief-copy">
+              <div class="brief-kicker mono">INTERROGATION · 下水道审问报告</div>
+              <div class="brief-title">${esc(quizTitle)}<span class="brief-tier">${esc(quizTier)}</span></div>
+              <div class="brief-desc">
+                被问 <b>${quizAsked}</b> 道 · 认了 <b class="yes">${quizYes}</b> 次 · 赖了 <b class="no">${quizNo}</b> 次
+                ${quizWorst && quizWorst.tag ? `<span class="dim"> · 最惨一道：${esc(quizWorst.tag)}</span>` : ''}
+              </div>
+              <div class="brief-bar"><i style="width:${quizAsked ? Math.round((quizYes / quizAsked) * 100) : 0}%"></i></div>
+              <div class="brief-meta mono">总账 ${quizNet >= 0 ? '+' : ''}${quizNet}${quizNet >= 0 ? ' · 占了便宜' : ' · 被它坑了'}</div>
+            </div>
+          </div>` : ''}
 
           <div class="res-rank">
             <div class="rank-head mono"><span>#</span><span>选手</span><span>用时</span><span>吃到</span></div>
@@ -12624,6 +14415,771 @@ function createUI(root, handlers = {}) {
     });
     const skip = mkBtn('', '<span class="btn-main">都不要</span><span class="btn-sub mono">SKIP · +300 分</span>', () => call('onPickUpgrade', null));
     screen.querySelector('.upg-screen').appendChild(skip);
+  }
+
+  /* ==========================================================================
+   * QUIZ —— 下水道拷问（游到一半水里冒出一张嘴提问）
+   * ======================================================================== */
+  /** 当前这局的拷问配额：战役 3 / 冲刺 2 / 教程 1 */
+  function totalQuota(game) {
+    const w = game?.world;
+    if (!w) return 3;
+    if (w.tutorial) return 1;
+    if (w.sprint) return 2;
+    return 3;
+  }
+  function showQuiz(q, game) {
+    clear('quiz');
+    root.classList.remove('is-playing');
+    // 层叠追问不占次数：它带着 parentId，计数保持第一层那档
+    const asked = game?.world?.quizAsked ?? 0;
+    const seen = q?.parentId ? Math.max(1, asked) : asked + 1;
+    const total = totalQuota(game);
+    const hot = q?.hot ? String(q.q).replace(q.hot, `<em class="quiz-hot">${esc(q.hot)}</em>`) : esc(q?.q || '');
+    screen.innerHTML = `
+      <div class="quiz-screen">
+        <div class="quiz-portal"></div>
+        <div class="quiz-mouth" aria-hidden="true">
+          <div class="quiz-teeth"></div>
+          <div class="quiz-mouth-inner"></div>
+          <div class="quiz-teeth quiz-teeth-low"></div>
+        </div>
+        <div class="quiz-card">
+          <div class="quiz-head">
+            <div class="quiz-kicker mono">SEWER INTERROGATION · 下水道拷问</div>
+            <div class="quiz-count mono"><b>${seen}</b>/${total}</div>
+          </div>
+          <div class="quiz-q">${hot}</div>
+          <div class="quiz-btns">
+            <button class="quiz-btn quiz-yes clickable" type="button">
+              <span class="qb-main">我承认</span>
+              <span class="qb-sub mono">ADMIT · 1</span>
+            </button>
+            <button class="quiz-btn quiz-no clickable" type="button">
+              <span class="qb-main">我不认</span>
+              <span class="qb-sub mono">DENY · 2</span>
+            </button>
+          </div>
+          <div class="quiz-note mono">承认还是赖，后果不一样 · 数字键 1 / 2 也能选</div>
+        </div>
+      </div>`;
+    screen.querySelector('.quiz-yes').addEventListener('click', () => call('onQuizAnswer', 'yes'));
+    screen.querySelector('.quiz-no').addEventListener('click', () => call('onQuizAnswer', 'no'));
+  }
+
+  /* ---- 动作题：三种「真上手」----
+   *   wipe  按住鼠标来回擦，擦掉够多才算数
+   *   hold  按住不放，撑满时间（一松手就回退）
+   *   drag  拖着那坨东西，拖到指定的坑里
+   */
+  function showQuizAction(q, game) {
+    clear('quiz');
+    root.classList.remove('is-playing');
+    const asked = game?.world?.quizAsked ?? 0;
+    const seen = q?.parentId ? Math.max(1, asked) : asked + 1;
+    const act = q.action || {};
+    const kind = act.kind || 'wipe';
+    const timeLimit = act.time ?? 12;
+
+    // 三种交互的文案
+    const HINT = {
+      wipe: `按住左键在那坨东西上来回蹭，蹭掉 ${Math.round((act.need ?? 0.72) * 100)}% 就放你走 · ${timeLimit} 秒内`,
+      hold: `按住那个冲水钮别松手，撑满 ${(act.need ?? 3).toFixed(0)} 秒 · 一松手就退 · ${timeLimit} 秒内`,
+      drag: `按住那坨屎，把它拖进 ${act.targetLabel || '坑里'} · ${timeLimit} 秒内`,
+    };
+    const GIVEUP = { wipe: '我不擦了', hold: '我不冲了', drag: '我不扔了' };
+    const KICKER = { wipe: '脏活儿', hold: '脏活儿', drag: '脏活儿' };
+
+    screen.innerHTML = `
+      <div class="quiz-screen quiz-screen-act quiz-act-${kind}">
+        <div class="quiz-portal"></div>
+        <div class="quiz-card quiz-card-act">
+          <div class="quiz-head">
+            <div class="quiz-kicker mono">SEWER INTERROGATION · ${KICKER[kind]}</div>
+            <div class="quiz-count mono"><b>${seen}</b>/${totalQuota(game)}</div>
+          </div>
+          <div class="quiz-q">${esc(q.q)}</div>
+          <div class="qa-stage">
+            <canvas class="qa-canvas" width="760" height="300"></canvas>
+            <div class="qa-meter"><i style="width:0%"></i></div>
+            <div class="qa-pct mono">0%</div>
+          </div>
+          <div class="quiz-btns">
+            <button class="quiz-btn quiz-no clickable" type="button">
+              <span class="qb-main">${GIVEUP[kind]}</span>
+              <span class="qb-sub mono">GIVE UP · 2</span>
+            </button>
+          </div>
+          <div class="quiz-note mono">${HINT[kind]}</div>
+        </div>
+      </div>`;
+
+    const canvas = screen.querySelector('.qa-canvas');
+    const meterBar = screen.querySelector('.qa-meter i');
+    const pctEl = screen.querySelector('.qa-pct');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const W = canvas.width, H = canvas.height;
+
+    let rnd = act.seed ?? 7;
+    const rand = () => { rnd = (rnd * 1103515245 + 12345) & 0x7fffffff; return rnd / 0x7fffffff; };
+
+    /* ---- 画图素材（三类共用） ---- */
+    const paintColors = {
+      hi: act.paintHi || '#8a6a24',
+      mid: act.paint || '#6b5320',
+      lo: act.paintEdge || '#3d2a08',
+    };
+    /**
+     * 画一坨屎：湿润高光 + 颗粒 + 气泡孔 + 裂纹 + 往下淌的黏液。
+     * 目标不是"好看"，是让人看一眼就反胃。
+     */
+    const blobShape = (c, b, colors, opts = {}) => {
+      const pts = 14;
+      const ring = [];
+      for (let k = 0; k < pts; k++) {
+        const a = (k / pts) * Math.PI * 2;
+        const r = b.r * (0.78 + rand() * 0.42);
+        ring.push({ x: b.x + Math.cos(a) * r * 1.16, y: b.y + Math.sin(a) * r * 0.82 });
+      }
+      const mid = (p1, p2) => ({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 });
+      const st = mid(ring[pts - 1], ring[0]);
+      const path = () => {
+        c.beginPath();
+        c.moveTo(st.x, st.y);
+        for (let k = 0; k < pts; k++) {
+          const v = ring[k];
+          const n = mid(v, ring[(k + 1) % pts]);
+          c.quadraticCurveTo(v.x, v.y, n.x, n.y);
+        }
+        c.closePath();
+      };
+
+      // 1) 外圈暗影：让它"压"在底上，不是贴纸
+      c.save();
+      path();
+      c.shadowColor = 'rgba(30,16,2,.55)';
+      c.shadowBlur = b.r * 0.42;
+      c.shadowOffsetY = b.r * 0.10;
+      c.fillStyle = colors.lo;
+      c.fill();
+      c.restore();
+
+      // 2) 主体：三色渐变，中心偏亮（湿）、边缘发黑（陈）
+      path();
+      const g = c.createRadialGradient(
+        b.x - b.r * 0.34, b.y - b.r * 0.42, b.r * 0.04,
+        b.x + b.r * 0.1, b.y + b.r * 0.1, b.r * 1.28,
+      );
+      g.addColorStop(0, colors.hi);
+      g.addColorStop(0.38, colors.mid);
+      g.addColorStop(0.82, colors.lo);
+      g.addColorStop(1, 'rgba(20,12,2,.96)');
+      c.fillStyle = g;
+      c.fill();
+
+      if (opts.simple) return; // 溅点只保留形状和渐变
+
+      // 3) 内部：只在形状里画（裁剪），避免颗粒跑到外面
+      c.save();
+      path();
+      c.clip();
+
+      // 3a) 颗粒：细碎深色点，模拟未消化的渣
+      for (let i = 0; i < 90; i++) {
+        const a = rand() * Math.PI * 2;
+        const rr = Math.sqrt(rand()) * b.r * 1.02;
+        const px = b.x + Math.cos(a) * rr * 1.1;
+        const py = b.y + Math.sin(a) * rr * 0.8;
+        c.globalAlpha = 0.14 + rand() * 0.34;
+        c.fillStyle = rand() < 0.5 ? '#150c01' : '#6a5222';
+        const pr = 0.5 + rand() * 2.6;
+        c.beginPath(); c.arc(px, py, pr, 0, Math.PI * 2); c.fill();
+      }
+      c.globalAlpha = 1;
+
+      // 3b) 气泡孔：暗中心 + 一点高光，看着像有东西在里面发酵
+      for (let i = 0; i < 4; i++) {
+        const a = rand() * Math.PI * 2;
+        const rr = Math.sqrt(rand()) * b.r * 0.86;
+        const px = b.x + Math.cos(a) * rr * 1.05;
+        const py = b.y + Math.sin(a) * rr * 0.78;
+        const hr = 1.6 + rand() * 4.2;
+        c.fillStyle = 'rgba(24,16,3,.62)';
+        c.beginPath(); c.arc(px, py, hr, 0, Math.PI * 2); c.fill();
+        c.fillStyle = 'rgba(226,206,150,.18)';
+        c.beginPath(); c.arc(px - hr * 0.3, py - hr * 0.34, hr * 0.36, 0, Math.PI * 2); c.fill();
+      }
+
+      // 3c) 裂纹：干的部分会裂开，露出更深的色
+      for (let i = 0; i < 3; i++) {
+        const a0 = rand() * Math.PI * 2;
+        let px = b.x + Math.cos(a0) * b.r * 0.2;
+        let py = b.y + Math.sin(a0) * b.r * 0.2;
+        c.strokeStyle = 'rgba(18,10,0,.55)';
+        c.lineWidth = 0.8 + rand() * 1.4;
+        c.beginPath();
+        c.moveTo(px, py);
+        for (let k = 0; k < 4; k++) {
+          px += (rand() - 0.5) * b.r * 0.7;
+          py += (rand() - 0.2) * b.r * 0.5;
+          c.lineTo(px, py);
+        }
+        c.stroke();
+      }
+
+      // 3d) 湿润感：小面积、偏黄白、边缘化开的反光——湿，但不像油那样镜面
+      const hx = b.x - b.r * 0.30;
+      const hy = b.y - b.r * 0.38;
+      const hg = c.createRadialGradient(hx, hy, 0, hx, hy, b.r * 0.46);
+      hg.addColorStop(0, 'rgba(236,214,150,.34)');
+      hg.addColorStop(0.55, 'rgba(210,186,120,.10)');
+      hg.addColorStop(1, 'rgba(210,186,120,0)');
+      c.fillStyle = hg;
+      c.fillRect(b.x - b.r * 1.6, b.y - b.r * 1.6, b.r * 3.2, b.r * 3.2);
+      // 两三个小亮点，位置随机——像表面渗出的湿
+      for (let i = 0; i < 3; i++) {
+        const a = -0.4 + rand() * 1.6;
+        const rr = b.r * (0.18 + rand() * 0.42);
+        const px = b.x + Math.cos(a) * rr - b.r * 0.12;
+        const py = b.y + Math.sin(a) * rr * 0.7 - b.r * 0.18;
+        c.fillStyle = `rgba(240,224,176,${0.20 + rand() * 0.22})`;
+        c.beginPath();
+        c.ellipse(px, py, b.r * (0.06 + rand() * 0.07), b.r * (0.035 + rand() * 0.045), -0.6, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.restore();
+
+      // 3d2) 混在里面的东西：血丝 + 没消化的菜叶渣 + 一小截红色
+      for (let i = 0; i < 4; i++) {
+        // 血丝：暗红细线，弯弯曲曲
+        const a0 = rand() * Math.PI * 2;
+        let px = b.x + Math.cos(a0) * b.r * (0.15 + rand() * 0.5);
+        let py = b.y + Math.sin(a0) * b.r * (0.15 + rand() * 0.4);
+        c.strokeStyle = `rgba(${110 + rand() * 40 | 0},${18 + rand() * 14 | 0},${16 + rand() * 12 | 0},${0.55 + rand() * 0.35})`;
+        c.lineWidth = 0.7 + rand() * 1.3;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(px, py);
+        for (let k = 0; k < 3; k++) {
+          px += (rand() - 0.5) * b.r * 0.5;
+          py += (rand() - 0.4) * b.r * 0.4;
+          c.quadraticCurveTo(px + (rand() - 0.5) * 8, py + (rand() - 0.5) * 8, px, py);
+        }
+        c.stroke();
+      }
+      for (let i = 0; i < 5; i++) {
+        // 没消化的渣：一点绿/黄的小块（菜叶、玉米粒残留）
+        const a = rand() * Math.PI * 2;
+        const rr = Math.sqrt(rand()) * b.r * 0.9;
+        const px = b.x + Math.cos(a) * rr * 1.08;
+        const py = b.y + Math.sin(a) * rr * 0.8;
+        const sz = 1.4 + rand() * 3.4;
+        const green = rand() < 0.55;
+        c.fillStyle = green
+          ? `rgba(${70 + rand() * 40 | 0},${90 + rand() * 40 | 0},${30 + rand() * 20 | 0},.8)`
+          : `rgba(${200 + rand() * 40 | 0},${170 + rand() * 40 | 0},${70 + rand() * 40 | 0},.7)`;
+        c.beginPath();
+        c.ellipse(px, py, sz, sz * (0.5 + rand() * 0.6), rand() * Math.PI, 0, Math.PI * 2);
+        c.fill();
+      }
+
+      // 3e) 边缘毛刺：几根扎出来的纤维，像没消化的菜叶丝
+      for (let i = 0; i < 5; i++) {
+        const a = rand() * Math.PI * 2;
+        const r0 = b.r * (0.92 + rand() * 0.2);
+        const x0 = b.x + Math.cos(a) * r0 * 1.12;
+        const y0 = b.y + Math.sin(a) * r0 * 0.82;
+        const len = b.r * (0.10 + rand() * 0.22);
+        const a2 = a + (rand() - 0.5) * 1.2;
+        c.strokeStyle = 'rgba(58,42,16,.75)';
+        c.lineWidth = 0.8 + rand() * 1.1;
+        c.lineCap = 'round';
+        c.beginPath();
+        c.moveTo(x0, y0);
+        c.quadraticCurveTo(
+          x0 + Math.cos(a2) * len * 0.6, y0 + Math.sin(a2) * len * 0.6 + len * 0.2,
+          x0 + Math.cos(a2) * len, y0 + Math.sin(a2) * len + len * 0.35,
+        );
+        c.stroke();
+      }
+
+      // 4) 往下淌的黏液（不在裁剪区内，可以垂到形状外面）
+      const drips = opts.drips ?? 1;
+      for (let i = 0; i < drips; i++) {
+        const dx = b.x + (rand() - 0.5) * b.r * 1.2;
+        const dy = b.y + b.r * (0.42 + rand() * 0.3);
+        const len = b.r * (0.16 + rand() * 0.34);
+        const wdr = 2 + rand() * b.r * 0.11;
+        c.strokeStyle = colors.mid;
+        c.lineCap = 'round';
+        c.lineWidth = wdr;
+        c.beginPath();
+        c.moveTo(dx, dy);
+        c.quadraticCurveTo(dx + (rand() - 0.5) * 6, dy + len * 0.6, dx + (rand() - 0.5) * 4, dy + len);
+        c.stroke();
+        // 滴头（略亮，像个球）
+        c.fillStyle = colors.hi;
+        c.globalAlpha = 0.9;
+        c.beginPath(); c.arc(dx + (rand() - 0.5) * 4, dy + len, wdr * 0.85, 0, Math.PI * 2); c.fill();
+        c.globalAlpha = 1;
+      }
+    };
+    /** 背景：纸 / 皮 / 瓷 —— 带脏印和毛边，别像干净的画布 */
+    const drawBackdrop = () => {
+      ctx.fillStyle = act.base || '#c9bda4';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(0,0,0,.045)';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < W; x += 5) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + 2, H); ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 7) {
+        ctx.strokeStyle = `rgba(0,0,0,${0.012 + rand() * 0.02})`;
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      // 陈旧的水渍印：几块淡黄褐斑，让它看起来是"用过的"
+      for (let i = 0; i < 5; i++) {
+        const sx = rand() * W;
+        const sy = rand() * H;
+        const sr = 30 + rand() * 90;
+        const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, sr);
+        sg.addColorStop(0, `rgba(150,120,60,${0.05 + rand() * 0.07})`);
+        sg.addColorStop(1, 'rgba(150,120,60,0)');
+        ctx.fillStyle = sg;
+        ctx.fillRect(sx - sr, sy - sr, sr * 2, sr * 2);
+      }
+      const vig = ctx.createLinearGradient(0, 0, 0, H);
+      vig.addColorStop(0, 'rgba(0,0,0,.16)');
+      vig.addColorStop(0.14, 'rgba(0,0,0,0)');
+      vig.addColorStop(0.86, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,.20)');
+      ctx.fillStyle = vig;
+      ctx.fillRect(0, 0, W, H);
+    };
+    /** 蹭开的痕迹：被抹开的屎，越接近目标越脏 */
+    const drawSmears = (count = 12, alpha = 0.14) => {
+      ctx.lineCap = 'round';
+      for (let i = 0; i < count; i++) {
+        const x0 = W * (0.2 + rand() * 0.58);
+        const y0 = H * (0.2 + rand() * 0.58);
+        const lw = 3 + rand() * 9;
+        // 一道抹开的痕：中间深、两端淡
+        const grad = ctx.createLinearGradient(x0, y0, x0 + 140, y0);
+        grad.addColorStop(0, `rgba(58,40,10,0)`);
+        grad.addColorStop(0.35, `rgba(52,36,10,${alpha * 1.6})`);
+        grad.addColorStop(0.72, `rgba(58,42,12,${alpha * 1.2})`);
+        grad.addColorStop(1, `rgba(58,40,10,0)`);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(x0 + 30 + rand() * 40, y0 + (rand() - 0.5) * 46, x0 + 60 + rand() * 120, y0 + (rand() - 0.5) * 40);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    /* ---- 三种动作题共用的「画屎」与「画蛆」---- */
+    const lifeWorms = [];
+    for (let i = 0; i < 6; i++) {
+      lifeWorms.push({
+        a: rand() * Math.PI * 2,
+        d: Math.sqrt(rand()),
+        sp: 0.6 + rand() * 1.6,
+        ph: rand() * Math.PI * 2,
+        len: 7 + rand() * 9,
+        wid: 1.6 + rand() * 1.2,
+      });
+    }
+    const drawPileAt = (cxc, cyc, r, opts) => {
+      blobShape(ctx, { x: cxc, y: cyc, r }, paintColors, { drips: opts?.drips ?? 0 });
+    };
+    const drawMaggotsAt = (cxc, cyc, r, time) => {
+      for (const wm of lifeWorms) {
+        const ang = wm.a + time * wm.sp * 0.18;
+        const rr = wm.d * r;
+        const px = cxc + Math.cos(ang) * rr * 1.1;
+        const py = cyc + Math.sin(ang) * rr * 0.8;
+        const dir = ang + Math.PI / 2 + Math.sin(time * 2 + wm.ph) * 0.5;
+        const bend = Math.sin(time * 7 + wm.ph) * 1.9;
+        const ex = px + Math.cos(dir) * wm.len;
+        const ey = py + Math.sin(dir) * wm.len;
+        ctx.strokeStyle = '#efe4c4';
+        ctx.lineWidth = wm.wid;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.quadraticCurveTo((px + ex) / 2 - Math.sin(dir) * bend, (py + ey) / 2 + Math.cos(dir) * bend, ex, ey);
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(120,96,60,.9)';
+        ctx.beginPath(); ctx.arc(ex, ey, wm.wid * 0.62, 0, Math.PI * 2); ctx.fill();
+      }
+    };
+
+    let done = false;
+    let pct = 0;
+    const refresh = (v) => {
+      pct = Math.max(0, Math.min(1, v));
+      meterBar.style.width = `${Math.min(100, pct * 100)}%`;
+      pctEl.textContent = pctEl.dataset.raw || `${Math.round(pct * 100)}%`;
+    };
+    const api = { done: false };
+    const finish = (ok) => {
+      if (done) return;
+      done = true;
+      api.done = true;
+      clearInterval(timer);
+      cleanup?.();
+      call('onQuizAnswer', ok ? 'yes' : 'no');
+    };
+
+    const pos = (e) => {
+      const r = canvas.getBoundingClientRect();
+      return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H };
+    };
+
+    let cleanup = null;
+    let timer = null;
+
+    /* ---- 一、擦 ---- */
+    if (kind === 'wipe') {
+      const need = act.need ?? 0.72;
+      const mask = document.createElement('canvas');
+      mask.width = W; mask.height = H;
+      const mctx = mask.getContext('2d', { willReadFrequently: true });
+      mctx.fillStyle = '#000';
+      // 布局：中间一坨大的（几个重叠的块粘在一起），周围甩着零星的溅点。
+      // 这样看起来是"一整坨被抹开"，而不是一盘饼干。
+      const blobs = [];
+      const cx = W * 0.42 + (rand() - 0.5) * W * 0.12;
+      const cy = H * 0.5 + (rand() - 0.5) * H * 0.14;
+      const mainR = Math.min(W, H) * 0.30;
+      // 主坨：围绕中心挤在一起的几块
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2 + rand() * 0.6;
+        const d = mainR * (0.18 + rand() * 0.62);
+        blobs.push({ x: cx + Math.cos(a) * d * 1.25, y: cy + Math.sin(a) * d * 0.85, r: mainR * (0.62 + rand() * 0.34) });
+      }
+      // 主坨核心
+      blobs.push({ x: cx, y: cy, r: mainR * 0.78 });
+      // 甩出去的溅点：沿径向往外拉长，做出"飞溅"的方向感，而不是撒芝麻
+      const splatN = Math.max(4, (act.blobs ?? 14) - 6);
+      const splats = [];
+      for (let i = 0; i < splatN; i++) {
+        const a = rand() * Math.PI * 2;
+        const d = mainR * (1.1 + rand() * 0.85);
+        const r = 5 + rand() * mainR * 0.26;
+        splats.push({ x: cx + Math.cos(a) * d * 1.35, y: cy + Math.sin(a) * d * 0.92, r, a });
+      }
+      for (const bl of blobs) {
+        mctx.beginPath(); mctx.arc(bl.x, bl.y, bl.r, 0, Math.PI * 2); mctx.fill();
+      }
+      // 溅点连成一串（主坨 → 外围），尾巴细、头粗
+      for (const sp of splats) {
+        mctx.beginPath();
+        mctx.ellipse(sp.x, sp.y, sp.r * 1.7, sp.r * 0.85, sp.a, 0, Math.PI * 2);
+        mctx.fill();
+        // 从主坨拖过来的一道细尾
+        const tx = cx + Math.cos(sp.a) * mainR * 0.9;
+        const ty = cy + Math.sin(sp.a) * mainR * 0.65;
+        mctx.beginPath();
+        mctx.moveTo(tx, ty);
+        mctx.lineTo(sp.x, sp.y);
+        mctx.lineWidth = sp.r * 0.5;
+        mctx.strokeStyle = '#000';
+        mctx.lineCap = 'round';
+        mctx.stroke();
+      }
+      act._splats = splats;
+      act._center = { x: cx, y: cy };
+      const erase = (x, y, radius) => {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fill();
+        mctx.globalCompositeOperation = 'destination-out';
+        mctx.beginPath(); mctx.arc(x, y, radius, 0, Math.PI * 2); mctx.fill();
+        ctx.globalCompositeOperation = 'source-over';
+        mctx.globalCompositeOperation = 'source-over';
+      };
+      const drawWipes = (time) => {
+        drawBackdrop();
+        // 先画一层略微外扩的暗色底，让相邻的块粘成一坨（否则每块都有自己的轮廓）
+        ctx.save();
+        ctx.filter = 'blur(6px)';
+        ctx.fillStyle = paintColors.lo;
+        for (const b of blobs) {
+          if (b.r < 26) continue;
+          ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.96, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+        // 主坨各块
+        for (const b of blobs) if (b.r >= 26) blobShape(ctx, b, paintColors);
+        // 溅点
+        for (const sp of (act._splats || [])) {
+          blobShape(ctx, { x: sp.x, y: sp.y, r: sp.r }, paintColors, { simple: true });
+        }
+        drawSmears();
+        // 爬着的蛆
+        drawMaggotsAt(cx, cy, Math.min(W, H) * 0.30, time);
+      };
+      // 静止版本用于初始渲染；之后用 rAF 让它动起来
+      drawWipes(0);
+
+      let wipeTime = 0;
+      let wipeRaf = 0;
+      const animateWipe = (ts) => {
+        if (done) return;
+        if (!wipePrev) wipePrev = ts;
+        wipeTime += Math.min(0.05, (ts - wipePrev) / 1000);
+        wipePrev = ts;
+        // 只在没擦的时候重画（擦的时候画布内容被改，重画会把擦掉的又画回来）
+        if (!wipeDirty) drawWipes(wipeTime);
+        wipeRaf = requestAnimationFrame(animateWipe);
+      };
+      let wipePrev = 0;
+      let wipeDirty = false;
+      wipeRaf = requestAnimationFrame(animateWipe);
+
+      const totalPx = (() => {
+        const d = mctx.getImageData(0, 0, W, H).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+        return Math.max(1, n);
+      })();
+      const sample = () => {
+        const d = mctx.getImageData(0, 0, W, H).data;
+        let n = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+        return 1 - n / totalPx;
+      };
+
+      let down = false, last = null;
+      const move = (e) => {
+        if (!down || done) return;
+        const p = pos(e);
+        if (last) {
+          const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / 12));
+          for (let i = 1; i <= steps; i++) {
+            const t = i / steps;
+            erase(last.x + (p.x - last.x) * t, last.y + (p.y - last.y) * t, 26);
+          }
+        } else erase(p.x, p.y, 26);
+        last = p;
+        wipeDirty = true;
+        pctEl.dataset.raw = '';
+        refresh(sample());
+        if (pct >= need) { pctEl.dataset.raw = '干净了'; finish(true); }
+      };
+      const downFn = (e) => { down = true; last = null; wipeDirty = true; canvas.setPointerCapture?.(e.pointerId); move(e); };
+      const up = () => { down = false; last = null; };
+      canvas.addEventListener('pointerdown', downFn);
+      canvas.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      cleanup = () => {
+        canvas.removeEventListener('pointerdown', downFn);
+        canvas.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        cancelAnimationFrame(wipeRaf);
+      };
+      api.sample = sample;
+      api.need = need;
+    }
+
+    /* ---- 二、按住冲水不放 ---- */
+    if (kind === 'hold') {
+      const needSec = act.need ?? 3;
+      // 马桶口放低一点，给上面的屎堆留出空间；冲水钮固定在左下角，不压住洞口
+      const hole = act.hole || { x: W * 0.5, y: H * 0.70, r: 86 };
+      // 屎堵在马桶里：一层会随着冲水往下塌的堆
+      const mound = { y: hole.y - hole.r * 0.95, base: hole.y + hole.r * 0.25 };
+      const drawHold = (progress) => {
+        drawBackdrop();
+        // 马桶洞口
+        const rg = ctx.createRadialGradient(hole.x, hole.y, hole.r * 0.2, hole.x, hole.y, hole.r * 1.15);
+        rg.addColorStop(0, '#05080a');
+        rg.addColorStop(0.7, '#12191d');
+        rg.addColorStop(1, act.base ? 'rgba(0,0,0,0)' : 'rgba(0,0,0,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.ellipse(hole.x, hole.y, hole.r, hole.r * 0.62, 0, 0, Math.PI * 2); ctx.fill();
+        // 洞口高光（瓷）
+        ctx.strokeStyle = 'rgba(255,255,255,.28)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(hole.x, hole.y - 4, hole.r, hole.r * 0.62, 0, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+        // 屎堆：progress 越高，塌得越低、越小；用和擦除题同一套质感画
+        const k = 1 - progress;
+        const pileR = hole.r * 0.78 * (0.45 + 0.55 * k);
+        if (pileR > 6) {
+          const cxc = hole.x;
+          const cyc = hole.y - hole.r * 0.22 * (0.4 + 0.6 * k);
+          drawPileAt(cxc, cyc, pileR, { drips: 2 });
+          drawMaggotsAt(cxc, cyc, pileR * 0.7, performance.now() / 1000);
+        }
+        // 水旋：progress 高了开始转
+        if (progress > 0.05) {
+          ctx.globalAlpha = 0.5 * progress;
+          ctx.strokeStyle = '#9fd8e8';
+          ctx.lineWidth = 2.5;
+          for (let i = 0; i < 3; i++) {
+            ctx.beginPath();
+            const a0 = progress * 14 + i * 2.1;
+            ctx.arc(hole.x, hole.y, hole.r * (0.35 + i * 0.2), a0, a0 + 1.4);
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        }
+        // 冲水钮
+        const btn = { x: 92, y: H - 58, r: 34 };
+        ctx.beginPath(); ctx.arc(btn.x, btn.y, btn.r, 0, Math.PI * 2);
+        ctx.fillStyle = progress > 0 ? '#d8e9f2' : '#8fa7b3';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,.5)'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = 'rgba(0,0,0,.62)';
+        ctx.font = 'bold 26px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('冲', btn.x, btn.y + 9);
+        api.button = btn;
+      };
+      let holding = false;
+      let holdT = 0;
+      drawHold(0);
+      const setBtnCursor = (e) => {
+        const p = pos(e);
+        const b = api.button;
+        const near = Math.hypot(p.x - b.x, p.y - b.y) < b.r * 2.1;
+        canvas.style.cursor = near ? 'grab' : 'default';
+      };
+      const down = (e) => {
+        if (done) return;
+        const p = pos(e);
+        const b = api.button;
+        // 必须按在按钮附近（给一点宽容：2.1 倍半径）
+        if (Math.hypot(p.x - b.x, p.y - b.y) > b.r * 2.1) return;
+        holding = true;
+        canvas.style.cursor = 'grabbing';
+        canvas.setPointerCapture?.(e.pointerId);
+      };
+      const up = () => { holding = false; canvas.style.cursor = 'default'; };
+      canvas.addEventListener('pointerdown', down);
+      canvas.addEventListener('pointermove', setBtnCursor);
+      window.addEventListener('pointerup', up);
+      canvas.addEventListener('pointercancel', up);
+      cleanup = () => {
+        canvas.removeEventListener('pointerdown', down);
+        canvas.removeEventListener('pointermove', setBtnCursor);
+        window.removeEventListener('pointerup', up);
+        canvas.removeEventListener('pointercancel', up);
+      };
+      // 冲水进度按帧推进：按住涨、松手退
+      let raf = 0, prevTs = 0;
+      const tickHold = (ts) => {
+        if (done) return;
+        const dt = prevTs ? Math.min(0.05, (ts - prevTs) / 1000) : 0;
+        prevTs = ts;
+        if (holding) holdT += dt;
+        else holdT = Math.max(0, holdT - dt * 0.85); // 松手往回退，不是白攒
+        const prog = Math.min(1, holdT / needSec);
+        drawHold(prog);
+        pctEl.dataset.raw = '';
+        refresh(prog);
+        if (holdT >= needSec) { pctEl.dataset.raw = '冲下去了'; finish(true); return; }
+        raf = requestAnimationFrame(tickHold);
+      };
+      api.need = 1;
+      Object.defineProperty(api, 'holdT', { get: () => holdT });
+      api.setHolding = (v) => { holding = !!v; };
+      api._start = () => { prevTs = 0; raf = requestAnimationFrame(tickHold); };
+      api._stop = () => cancelAnimationFrame(raf);
+      api._start();
+      const oldCleanup = cleanup;
+      cleanup = () => { api._stop(); oldCleanup(); };
+    }
+
+    /* ---- 三、拖着那坨屎进坑 ---- */
+    if (kind === 'drag') {
+      const hole = act.hole || { x: W * 0.82, y: H * 0.5, r: 62 };
+      const start = act.start || { x: W * 0.22, y: H * 0.5 };
+      const pickupR = act.pickupR ?? 70;
+      let cur = { ...start };
+      let dragging = false, grabOff = { x: 0, y: 0 };
+      const drawDrag = () => {
+        drawBackdrop();
+        drawSmears(6, 0.07);
+        // 坑：黑洞 + 瓷边
+        const rg = ctx.createRadialGradient(hole.x, hole.y, 4, hole.x, hole.y, hole.r);
+        rg.addColorStop(0, '#04070a');
+        rg.addColorStop(0.72, '#141c20');
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = rg;
+        ctx.beginPath(); ctx.ellipse(hole.x, hole.y, hole.r, hole.r * 0.8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,.3)';
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(hole.x, hole.y, hole.r, hole.r * 0.8, 0, 0, Math.PI * 2); ctx.stroke();
+        // 目标提示环：拖动时呼吸
+        const pulse = 0.5 + 0.5 * Math.sin(performance.now() / 240);
+        ctx.strokeStyle = `rgba(183,255,106,${0.25 + pulse * 0.35})`;
+        ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.ellipse(hole.x, hole.y, hole.r + 10 + pulse * 5, hole.r * 0.8 + 10 + pulse * 5, 0, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = 'rgba(183,255,106,.85)';
+        ctx.font = '16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(act.targetLabel || '坑', hole.x, hole.y + 6);
+        // 那坨屎（跟着鼠标）
+        const r = act.blobR ?? 54;
+        drawPileAt(cur.x, cur.y, r, { drips: 2 });
+        api.hole = hole;
+        api.cur = cur;
+        api.blobR = r;
+        api.pickupR = pickupR;
+      };
+      drawDrag();
+      const down = (e) => {
+        if (done) return;
+        const p = pos(e);
+        if (Math.hypot(p.x - cur.x, p.y - cur.y) > pickupR) return;
+        dragging = true;
+        grabOff = { x: p.x - cur.x, y: p.y - cur.y };
+        canvas.style.cursor = 'grabbing';
+        canvas.setPointerCapture?.(e.pointerId);
+      };
+      const move = (e) => {
+        const p = pos(e);
+        if (!dragging) {
+          canvas.style.cursor = Math.hypot(p.x - cur.x, p.y - cur.y) <= pickupR ? 'grab' : 'default';
+          return;
+        }
+        cur = { x: p.x - grabOff.x, y: p.y - grabOff.y };
+        drawDrag();
+        const dist = Math.hypot(cur.x - hole.x, cur.y - hole.y);
+        refresh(Math.max(0, 1 - dist / (hole.r + 260)));
+        if (dist < hole.r * 0.55) { pctEl.dataset.raw = '扔进去了'; finish(true); }
+      };
+      const up = () => {
+        dragging = false;
+        canvas.style.cursor = 'default';
+        // 没扔进坑：回到原位，进度归零
+        if (!done) { cur = { ...start }; drawDrag(); pctEl.dataset.raw = ''; refresh(0); }
+      };
+      canvas.addEventListener('pointerdown', down);
+      canvas.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+      cleanup = () => {
+        canvas.removeEventListener('pointerdown', down);
+        canvas.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+      };
+      api.need = 1;
+    }
+
+    /* ---- 时间限制 ---- */
+    let left = timeLimit;
+    timer = setInterval(() => {
+      left -= 0.1;
+      if (left <= 0) { pctEl.dataset.raw = '超时'; finish(false); }
+    }, 100);
+
+    refresh(0);
+    hud = hud || {};
+    hud.quizAction = api;
   }
 
   /* ==========================================================================
@@ -12971,6 +15527,9 @@ function createUI(root, handlers = {}) {
   /* ------------------------------ 每帧更新 ------------------------------ */
   function update(game, dt) {
     if (game?.mode === 'sprint' && game.scene === 'play') { updateSprint(game, dt); return; }
+    // 标题页演出必须每帧驱动（不能只在 mode==='title' 时跑：clear() 已经换过 mode，
+    // 而 attract 在「标题页之外」也要收到 on:false 收尾，所以这里统一入口）
+    if (mode === 'title' || titleRef) { updateTitleAttract(game, dt); return; }
     switch (mode) {
       case 'boot': updateBoot(game); break;
       case 'play': updatePlay(game); break;
@@ -13073,8 +15632,10 @@ function createUI(root, handlers = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
-    setTutorialStep, showTutorialDone, showUpgrade, showSprintSelect, showSprintPlay, showSprintResults,
+    setTutorialStep, showTutorialDone, showUpgrade, showQuiz, showQuizAction, showSprintSelect, showSprintPlay, showSprintResults,
     update, handleEvent, toast, setMuted, setHUDVisible,
+    /** 演出编排实例（main 持有同一份；测试/调试用） */
+    get attract() { return attract; },
     setCameraMode(mode) { if (hud?.camLabel) hud.camLabel.textContent = mode === 'far' ? '远景' : mode === 'fp' ? '第一人称' : mode === 'side' ? '侧视' : '近景'; },
   };
 }
@@ -13091,11 +15652,13 @@ const { clamp, formatTime } = __req("util");
 const { createInput } = __req("input");
 const { createRenderer } = __req("render3d");
 const { createSplat } = __req("splat");
+const { createTitleAttract } = __req("titleAttract");
 
 const { createAudio } = __req("audio");
 const { createUI } = __req("ui");
-const { createWorld, updateSim, rollUpgradeChoices, pickUpgrade, UPGRADES } = __req("sim");
+const { createWorld, updateSim, applyQuizChoice, nextQuizIndex, rollUpgradeChoices, pickUpgrade, UPGRADES } = __req("sim");
 const { LEVELS, getLevel, TUTORIAL, SPRINT, SPRINT_LEVELS } = __req("levels");
+const { QUIZ, rollQuiz } = __req("quiz");
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -13104,7 +15667,7 @@ const params = new URLSearchParams(location.search);
 
 const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
-const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'sprintSelect', 'sprintResults', 'gameover', 'victory'];
+const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'quiz', 'sprintSelect', 'sprintResults', 'gameover', 'victory'];
 
 /* ------------------------------ 选手配置 ------------------------------ */
 const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
@@ -13196,12 +15759,15 @@ const handlers = {
   onRestart() { startLevel(game.levelIndex); },
   onNextLevel() { goNextLevel(); },
   onPickUpgrade(id) { chooseUpgrade(id); },
+  onQuizAnswer(choice) { answerQuiz(choice); },
   onTitle() { setScene('title'); },
   onToggleMute() { toggleMute(); },
   onToggleCamera() { toggleCamera(); },
   onQuit() { setScene('title'); },
 };
-const ui = createUI(uiRoot, handlers);
+// 标题页开场演出：一进游戏就炸（3D 冲刺由 renderer 读 game.titleCharge，UI 吃 phase/脚本）
+const attract = createTitleAttract();
+const ui = createUI(uiRoot, handlers, { attract, splat, audio });
 
 /* ------------------------------ 新手教程 ------------------------------ */
 const TUTORIAL_STEPS = [
@@ -13226,6 +15792,7 @@ function setScene(name) {
         break;
       case 'title':
         audio.startMusic?.('title');
+        attract.setLoop(true);           // 停在标题页就一直来一发（每 4~8 秒）
         ui.showTitle?.();
         break;
       case 'customize':
@@ -13267,6 +15834,22 @@ function setScene(name) {
         game._upgradeChoices = rollUpgradeChoices(game);
         ui.showUpgrade?.(game._upgradeChoices, game);
         break;
+      case 'quiz': {
+        // 水里伸出一张嘴提问：抽一道没出过的题，sim 已冻结
+        // （层叠追问会先把下一段塞进 _quiz，这里就用它，不重新抽）
+        const q = game._quiz || rollQuiz();
+        game._quiz = q;
+        if (q) {
+          // 动作题：真的伸手去擦；问答题：二选一
+          if (q.action) ui.showQuizAction?.(q, game);
+          else ui.showQuiz?.(q, game);
+          audio.playEvent?.({ type: 'quizOpen' });
+        } else {
+          // 题库空了（理论上不会）直接放行
+          setScene('play');
+        }
+        break;
+      }
       case 'results':
         // Boss 战走 bossDown 分支时不会经过 stepSim 的 recordCampaign，这里兜底记一次
         if (game.result) recordCampaign(game.result);
@@ -13298,9 +15881,9 @@ function setupLevel(level) {
   game.time = 0;
   game.score = 0;
   game.progress = 0;
-  game.stats = { eaten: 0, sprayedLiters: 0, maxCombo: 0, hits: 0, foodsByType: {}, sprayScore: 0 };
+  game.stats = { eaten: 0, sprayedLiters: 0, maxCombo: 0, hits: 0, foodsByType: {}, sprayScore: 0, quiz: { asked: 0, yes: 0, no: 0, net: 0, worst: null } };
   game.events.length = 0;
-  game.flags = { bossIntro: false, bossDown: false };
+  game.flags = { bossIntro: false, bossDown: false, quiz: false };
   game.result = null;
   game.dead = false;
   game.camera = { x: 0, y: 0, z: 0, shake: 0, zoom: 1 };
@@ -13318,6 +15901,7 @@ function setupLevel(level) {
 /** 开一关：重建世界，进入开场卡 */
 function startLevel(index) {
   const level = getLevel(index);
+  applyTitleMute();
   game.mode = 'campaign';
   if (game._sprintPrevCam) { game.settings = { ...game.settings, camera: game._sprintPrevCam }; game._sprintPrevCam = null; }
   game.tutorial = null;
@@ -13328,6 +15912,20 @@ function startLevel(index) {
 }
 
 /** v4.0 60 秒冲刺：固定侧视，比距离（3 张关卡） */
+/** 标题页那个「音效」开关要真的生效：存在 localStorage 里，进游戏时带上 */
+function loadTitleMute() {
+  try { return localStorage.getItem('fyyx.muted') === '1'; } catch { return false; }
+}
+function saveTitleMute(v) {
+  try { localStorage.setItem('fyyx.muted', v ? '1' : '0'); } catch { /* ignore */ }
+}
+function applyTitleMute() {
+  const m = loadTitleMute();
+  audio.setMuted?.(m);
+  game.muted = m;
+  ui.setMuted?.(m);
+}
+
 function startSprint(index = 0) {
   const i = clamp(index | 0, 0, SPRINT_LEVELS.length - 1);
   const level = SPRINT_LEVELS[i];
@@ -13434,8 +16032,49 @@ function chooseUpgrade(id) {
   else setScene('results');
 }
 
-/** 视角切换：近景追尾 / 远景全身 */
-const CAM_SEQ = ['near', 'far', 'fp', 'side'];
+/* ------------------------------ 下水道拷问 ------------------------------ */
+// ?noquiz=1 关掉拷问（自动化回归脚本用：它靠传送/预跑直接量深水区的数值）
+if (params.get('noquiz') === '1') game.noQuiz = true;
+
+/**
+ * 扣子被吐了口头结果：把奖励/惩罚结算进玩家，回放状态后接着游。
+ * choice: 'yes' 我承认 | 'no' 我不认
+ */
+function answerQuiz(choice) {
+  const q = game._quiz;
+  const side = choice === 'yes' ? 'yes' : 'no';
+  const gains = q && game.world ? applyQuizChoice(game, q, side) : null;
+
+  // 层叠追问：承认了第一层，它不放过你，再追问一句（不占拷问次数，不进统计）
+  if (q && q.followUp && side === 'yes' && !game._quizFollowed) {
+    game._quizFollowed = true;
+    game._quiz = { ...q.followUp, id: q.id + '-2', parentId: q.id };
+    applyQuizChoice(game, q, side, { silent: true });
+    setScene('quiz');
+    return;
+  }
+  game._quizFollowed = false;
+  game._quiz = null;
+  game._quizPending = null;
+  setScene('play');
+  // 答完让玩家立刻看到自己吃了什么亏/占了什么便宜（走 play 场景的 flavor 提示）
+  if (gains) {
+    const bits = [];
+    if (gains.fuel) bits.push(`粪能 ${gains.fuel > 0 ? '+' : ''}${Math.round(gains.fuel)}`);
+    if (gains.hp) bits.push(`血 ${gains.hp > 0 ? '+' : ''}${Math.round(gains.hp)}`);
+    if (gains.filth) bits.push(`糊屏 +${Math.round(gains.filth)}%`);
+    ui.toast?.(`${bits.join(' · ')}`, 2000);
+  }
+}
+
+/** 场景跳转：模拟层打上 flags.quiz 之后由 stepSim 调用 */
+function enterQuiz(index) {
+  game._quizPending = index;
+  ui.setHUDVisible?.(false);
+  setScene('quiz');
+}
+
+/** 视角切换：近景追尾 / 远景全身 */const CAM_SEQ = ['near', 'far', 'fp', 'side'];
 const CAM_LABEL = { near: '近景（追尾）', far: '远景（看全身）', fp: '第一人称（泳镜视角）', side: '侧视（横版看全身）' };
 function toggleCamera() {
   const cur = CAM_SEQ.includes(game.settings.camera) ? game.settings.camera : 'near';
@@ -13452,6 +16091,7 @@ function toggleMute() {
   const m = audio.toggleMute?.();
   game.muted = audio.muted ?? !game.muted;
   ui.setMuted?.(game.muted);
+  if (game.scene === 'title') saveTitleMute(game.muted);   // 标题页的开关要记住
   return m;
 }
 
@@ -13513,6 +16153,10 @@ function stepSim(dt) {
     } else if (game.flags.bossDown) {
       game.flags.bossDown = false;
       setScene('bossDown');
+    } else if (game.flags.quiz !== false) {
+      const qi = game.flags.quiz;
+      game.flags.quiz = false;
+      enterQuiz(qi);
     } else if (game.dead && !game.result) {
       if (game.mode === 'sprint') {
         game.result = game.result || { score: Math.round(game.player.x / 10), rating: { key: 'F', label: '翻车', color: '#ff5a4d' }, stats: { sprint: { distance: Math.round(game.player.x), maxSpeed: Math.round(game.stats.maxVx ?? 0), filthMax: 0 }, sprayedLiters: Math.round(game.stats.sprayLiters ?? 0) }, time: game.time, place: 1, totalRacers: 1, ranking: [] };
@@ -13554,7 +16198,8 @@ function handleSceneKeys() {
     case 'boot':
       break;
     case 'title':
-      if (input.consume('confirm') || input.consume('spray')) { audio.unlock(); startLevel(0); }
+      // 标题页演出进行中按 Enter/空格 = 跳过糊脸、直接进游戏（不挡玩家）
+      if (input.consume('confirm') || input.consume('spray')) { attract.dismiss(); audio.unlock(); startLevel(0); }
       break;
     case 'upgrade': {
       for (let i = 0; i < 3; i++) {
@@ -13566,6 +16211,13 @@ function handleSceneKeys() {
         }
       }
       if (input.consume('confirm') || input.consume('pause')) chooseUpgrade(null);
+      break;
+    }
+    case 'quiz': {
+      // 1 / Y = 承认，2 / N = 不认
+      if (input.consume('opt1') || input.consume('confirm')) answerQuiz('yes');
+      else if (input.consume('opt2') || input.consume('next')) answerQuiz('no');
+      else if (input.consume('pause')) setScene('pause');
       break;
     }
     case 'sprintSelect': {
@@ -13716,6 +16368,14 @@ function applyScreenParam() {
       setScene('upgrade');
       return true;
     }
+    if (screen === 'quiz') {
+      startLevel(0);
+      setScene('play');
+      // 直接把第一处拷问点挪到脚下，方便截图/回归
+      game.world.player.x = 0;
+      enterQuiz(0);
+      return true;
+    }
     const levelParam = params.get('level');
     let li = levelParam != null ? Number(levelParam) : screen === 'boss' ? 2 : 0;
     li = clamp(li | 0, 0, LEVELS.length - 1);
@@ -13825,9 +16485,13 @@ function writeStatus(dt) {
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
-  game, LEVELS, getLevel,
+  game, LEVELS, getLevel, QUIZ,
   setScene, startLevel, startSprint, startTutorial, goNextLevel, SPRINT_LEVELS, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
+  attract,
+  /** 标题页演出「再来一发」（atHit=true 直接怼脸；at 指定离糊脸还剩几秒，负数=冲刺中） */
+  titleCharge(atHit = false) { return atHit ? attract.beginHit() : attract.trigger(); },
+  titleSeek(t, opts) { return attract.seek(t, opts); },
   get vfx() { return renderer.vfx; },
   handlers,
   simStep(n = 1, dt = FIXED_DT) {
@@ -13841,6 +16505,7 @@ window.__dsh = {
 
 /* ------------------------------ go ------------------------------ */
 if (params.get('mute') === '1') { audio.setMuted?.(true); game.muted = true; }
+else if (loadTitleMute()) { audio.setMuted?.(true); game.muted = true; }
 splat.setQuality?.(game.quality);
 ui.setMuted?.(audio.muted ?? false);
 setScene('boot');

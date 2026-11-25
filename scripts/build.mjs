@@ -14,7 +14,7 @@ const SRC = join(ROOT, 'src');
 const DIST = join(ROOT, 'dist');
 const BUILD_DIR = join(DIST, 'share');
 
-const MODULES = ['util', 'config', 'levels', 'vfx3d', 'render3d', 'splat', 'audio', 'input', 'sim', 'ui', 'main'];
+const MODULES = ['util', 'config', 'levels', 'quiz', 'vfx3d', 'render3d', 'splat', 'audio', 'input', 'sim', 'titleAttract', 'ui', 'main'];
 
 function transformModule(name) {
   const raw = readFileSync(join(SRC, `${name}.js`), 'utf8');

@@ -7,11 +7,13 @@ import { clamp, formatTime } from './util.js';
 import { createInput } from './input.js';
 import { createRenderer } from './render3d.js';
 import { createSplat } from './splat.js';
+import { createTitleAttract } from './titleAttract.js';
 
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
-import { createWorld, updateSim, rollUpgradeChoices, pickUpgrade, UPGRADES } from './sim.js';
+import { createWorld, updateSim, applyQuizChoice, nextQuizIndex, rollUpgradeChoices, pickUpgrade, UPGRADES } from './sim.js';
 import { LEVELS, getLevel, TUTORIAL, SPRINT, SPRINT_LEVELS } from './levels.js';
+import { QUIZ, rollQuiz } from './quiz.js';
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -20,7 +22,7 @@ const params = new URLSearchParams(location.search);
 
 const CAM_BACK = TUNNEL.CAM_BACK, CAM_UP = TUNNEL.CAM_UP, CAM_LAT = TUNNEL.CAM_LAT;
 
-const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'sprintSelect', 'sprintResults', 'gameover', 'victory'];
+const SCENES = ['boot', 'title', 'customize', 'intro', 'play', 'pause', 'bossIntro', 'bossDown', 'results', 'upgrade', 'quiz', 'sprintSelect', 'sprintResults', 'gameover', 'victory'];
 
 /* ------------------------------ 选手配置 ------------------------------ */
 const DEFAULT_SETTINGS = { skin: 'tan', hair: 'black', cap: '#ffd76a', brief: '#ff5a1e', stroke: 'free', camera: 'near' };
@@ -112,12 +114,15 @@ const handlers = {
   onRestart() { startLevel(game.levelIndex); },
   onNextLevel() { goNextLevel(); },
   onPickUpgrade(id) { chooseUpgrade(id); },
+  onQuizAnswer(choice) { answerQuiz(choice); },
   onTitle() { setScene('title'); },
   onToggleMute() { toggleMute(); },
   onToggleCamera() { toggleCamera(); },
   onQuit() { setScene('title'); },
 };
-const ui = createUI(uiRoot, handlers);
+// 标题页开场演出：一进游戏就炸（3D 冲刺由 renderer 读 game.titleCharge，UI 吃 phase/脚本）
+const attract = createTitleAttract();
+const ui = createUI(uiRoot, handlers, { attract, splat, audio });
 
 /* ------------------------------ 新手教程 ------------------------------ */
 const TUTORIAL_STEPS = [
@@ -142,6 +147,7 @@ function setScene(name) {
         break;
       case 'title':
         audio.startMusic?.('title');
+        attract.setLoop(true);           // 停在标题页就一直来一发（每 4~8 秒）
         ui.showTitle?.();
         break;
       case 'customize':
@@ -183,6 +189,22 @@ function setScene(name) {
         game._upgradeChoices = rollUpgradeChoices(game);
         ui.showUpgrade?.(game._upgradeChoices, game);
         break;
+      case 'quiz': {
+        // 水里伸出一张嘴提问：抽一道没出过的题，sim 已冻结
+        // （层叠追问会先把下一段塞进 _quiz，这里就用它，不重新抽）
+        const q = game._quiz || rollQuiz();
+        game._quiz = q;
+        if (q) {
+          // 动作题：真的伸手去擦；问答题：二选一
+          if (q.action) ui.showQuizAction?.(q, game);
+          else ui.showQuiz?.(q, game);
+          audio.playEvent?.({ type: 'quizOpen' });
+        } else {
+          // 题库空了（理论上不会）直接放行
+          setScene('play');
+        }
+        break;
+      }
       case 'results':
         // Boss 战走 bossDown 分支时不会经过 stepSim 的 recordCampaign，这里兜底记一次
         if (game.result) recordCampaign(game.result);
@@ -214,9 +236,9 @@ function setupLevel(level) {
   game.time = 0;
   game.score = 0;
   game.progress = 0;
-  game.stats = { eaten: 0, sprayedLiters: 0, maxCombo: 0, hits: 0, foodsByType: {}, sprayScore: 0 };
+  game.stats = { eaten: 0, sprayedLiters: 0, maxCombo: 0, hits: 0, foodsByType: {}, sprayScore: 0, quiz: { asked: 0, yes: 0, no: 0, net: 0, worst: null } };
   game.events.length = 0;
-  game.flags = { bossIntro: false, bossDown: false };
+  game.flags = { bossIntro: false, bossDown: false, quiz: false };
   game.result = null;
   game.dead = false;
   game.camera = { x: 0, y: 0, z: 0, shake: 0, zoom: 1 };
@@ -234,6 +256,7 @@ function setupLevel(level) {
 /** 开一关：重建世界，进入开场卡 */
 function startLevel(index) {
   const level = getLevel(index);
+  applyTitleMute();
   game.mode = 'campaign';
   if (game._sprintPrevCam) { game.settings = { ...game.settings, camera: game._sprintPrevCam }; game._sprintPrevCam = null; }
   game.tutorial = null;
@@ -244,6 +267,20 @@ function startLevel(index) {
 }
 
 /** v4.0 60 秒冲刺：固定侧视，比距离（3 张关卡） */
+/** 标题页那个「音效」开关要真的生效：存在 localStorage 里，进游戏时带上 */
+function loadTitleMute() {
+  try { return localStorage.getItem('fyyx.muted') === '1'; } catch { return false; }
+}
+function saveTitleMute(v) {
+  try { localStorage.setItem('fyyx.muted', v ? '1' : '0'); } catch { /* ignore */ }
+}
+function applyTitleMute() {
+  const m = loadTitleMute();
+  audio.setMuted?.(m);
+  game.muted = m;
+  ui.setMuted?.(m);
+}
+
 function startSprint(index = 0) {
   const i = clamp(index | 0, 0, SPRINT_LEVELS.length - 1);
   const level = SPRINT_LEVELS[i];
@@ -350,8 +387,49 @@ function chooseUpgrade(id) {
   else setScene('results');
 }
 
-/** 视角切换：近景追尾 / 远景全身 */
-const CAM_SEQ = ['near', 'far', 'fp', 'side'];
+/* ------------------------------ 下水道拷问 ------------------------------ */
+// ?noquiz=1 关掉拷问（自动化回归脚本用：它靠传送/预跑直接量深水区的数值）
+if (params.get('noquiz') === '1') game.noQuiz = true;
+
+/**
+ * 扣子被吐了口头结果：把奖励/惩罚结算进玩家，回放状态后接着游。
+ * choice: 'yes' 我承认 | 'no' 我不认
+ */
+function answerQuiz(choice) {
+  const q = game._quiz;
+  const side = choice === 'yes' ? 'yes' : 'no';
+  const gains = q && game.world ? applyQuizChoice(game, q, side) : null;
+
+  // 层叠追问：承认了第一层，它不放过你，再追问一句（不占拷问次数，不进统计）
+  if (q && q.followUp && side === 'yes' && !game._quizFollowed) {
+    game._quizFollowed = true;
+    game._quiz = { ...q.followUp, id: q.id + '-2', parentId: q.id };
+    applyQuizChoice(game, q, side, { silent: true });
+    setScene('quiz');
+    return;
+  }
+  game._quizFollowed = false;
+  game._quiz = null;
+  game._quizPending = null;
+  setScene('play');
+  // 答完让玩家立刻看到自己吃了什么亏/占了什么便宜（走 play 场景的 flavor 提示）
+  if (gains) {
+    const bits = [];
+    if (gains.fuel) bits.push(`粪能 ${gains.fuel > 0 ? '+' : ''}${Math.round(gains.fuel)}`);
+    if (gains.hp) bits.push(`血 ${gains.hp > 0 ? '+' : ''}${Math.round(gains.hp)}`);
+    if (gains.filth) bits.push(`糊屏 +${Math.round(gains.filth)}%`);
+    ui.toast?.(`${bits.join(' · ')}`, 2000);
+  }
+}
+
+/** 场景跳转：模拟层打上 flags.quiz 之后由 stepSim 调用 */
+function enterQuiz(index) {
+  game._quizPending = index;
+  ui.setHUDVisible?.(false);
+  setScene('quiz');
+}
+
+/** 视角切换：近景追尾 / 远景全身 */const CAM_SEQ = ['near', 'far', 'fp', 'side'];
 const CAM_LABEL = { near: '近景（追尾）', far: '远景（看全身）', fp: '第一人称（泳镜视角）', side: '侧视（横版看全身）' };
 function toggleCamera() {
   const cur = CAM_SEQ.includes(game.settings.camera) ? game.settings.camera : 'near';
@@ -368,6 +446,7 @@ function toggleMute() {
   const m = audio.toggleMute?.();
   game.muted = audio.muted ?? !game.muted;
   ui.setMuted?.(game.muted);
+  if (game.scene === 'title') saveTitleMute(game.muted);   // 标题页的开关要记住
   return m;
 }
 
@@ -429,6 +508,10 @@ function stepSim(dt) {
     } else if (game.flags.bossDown) {
       game.flags.bossDown = false;
       setScene('bossDown');
+    } else if (game.flags.quiz !== false) {
+      const qi = game.flags.quiz;
+      game.flags.quiz = false;
+      enterQuiz(qi);
     } else if (game.dead && !game.result) {
       if (game.mode === 'sprint') {
         game.result = game.result || { score: Math.round(game.player.x / 10), rating: { key: 'F', label: '翻车', color: '#ff5a4d' }, stats: { sprint: { distance: Math.round(game.player.x), maxSpeed: Math.round(game.stats.maxVx ?? 0), filthMax: 0 }, sprayedLiters: Math.round(game.stats.sprayLiters ?? 0) }, time: game.time, place: 1, totalRacers: 1, ranking: [] };
@@ -470,7 +553,8 @@ function handleSceneKeys() {
     case 'boot':
       break;
     case 'title':
-      if (input.consume('confirm') || input.consume('spray')) { audio.unlock(); startLevel(0); }
+      // 标题页演出进行中按 Enter/空格 = 跳过糊脸、直接进游戏（不挡玩家）
+      if (input.consume('confirm') || input.consume('spray')) { attract.dismiss(); audio.unlock(); startLevel(0); }
       break;
     case 'upgrade': {
       for (let i = 0; i < 3; i++) {
@@ -482,6 +566,13 @@ function handleSceneKeys() {
         }
       }
       if (input.consume('confirm') || input.consume('pause')) chooseUpgrade(null);
+      break;
+    }
+    case 'quiz': {
+      // 1 / Y = 承认，2 / N = 不认
+      if (input.consume('opt1') || input.consume('confirm')) answerQuiz('yes');
+      else if (input.consume('opt2') || input.consume('next')) answerQuiz('no');
+      else if (input.consume('pause')) setScene('pause');
       break;
     }
     case 'sprintSelect': {
@@ -632,6 +723,14 @@ function applyScreenParam() {
       setScene('upgrade');
       return true;
     }
+    if (screen === 'quiz') {
+      startLevel(0);
+      setScene('play');
+      // 直接把第一处拷问点挪到脚下，方便截图/回归
+      game.world.player.x = 0;
+      enterQuiz(0);
+      return true;
+    }
     const levelParam = params.get('level');
     let li = levelParam != null ? Number(levelParam) : screen === 'boss' ? 2 : 0;
     li = clamp(li | 0, 0, LEVELS.length - 1);
@@ -741,9 +840,13 @@ function writeStatus(dt) {
 
 /* ------------------------------ 调试/自动化钩子 ------------------------------ */
 window.__dsh = {
-  game, LEVELS, getLevel,
+  game, LEVELS, getLevel, QUIZ,
   setScene, startLevel, startSprint, startTutorial, goNextLevel, SPRINT_LEVELS, toggleMute, toggleCamera, TUTORIAL_STEPS, rollUpgradeChoices, pickUpgrade, UPGRADES,
   input, audio, renderer, ui, splat, STROKE_INFO, handlers,
+  attract,
+  /** 标题页演出「再来一发」（atHit=true 直接怼脸；at 指定离糊脸还剩几秒，负数=冲刺中） */
+  titleCharge(atHit = false) { return atHit ? attract.beginHit() : attract.trigger(); },
+  titleSeek(t, opts) { return attract.seek(t, opts); },
   get vfx() { return renderer.vfx; },
   handlers,
   simStep(n = 1, dt = FIXED_DT) {
@@ -757,6 +860,7 @@ window.__dsh = {
 
 /* ------------------------------ go ------------------------------ */
 if (params.get('mute') === '1') { audio.setMuted?.(true); game.muted = true; }
+else if (loadTitleMute()) { audio.setMuted?.(true); game.muted = true; }
 splat.setQuality?.(game.quality);
 ui.setMuted?.(audio.muted ?? false);
 setScene('boot');

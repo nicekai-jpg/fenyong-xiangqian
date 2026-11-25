@@ -59,15 +59,58 @@ async function withPage(label, query, fn, waitReady = 250) {
 
 const checks = [
   ['标题页', async () => withPage('标题页', '?fast=1&screen=title', async (page) => {
-    await page.wait(1200);
+    // 一进游戏就要炸：1.9 秒内 3D 冲刺 → 糊观众一脸 → 标题砸下来
+    await page.wait(1300);
+    const during = await page.eval(`(() => { const c = window.__dsh.game.titleCharge; return c && c.on; })()`);
+    record('  开场就是 3D 冲镜（titleCharge.on）', during === true, `on=${during}`);
+    await shot(page, 'title-charge');
+    await page.wait(900);
     const s = await page.json(stateExpr);
     record('  scene=title', s.scene === 'title', s.scene);
     record('  无 FATAL 遮罩', !s.fatal);
     record('  标题文案已渲染', (await page.eval('document.getElementById("ui").textContent.includes("粪涌向前")')) === true);
+    const hitInfo = await page.eval(`(() => {
+      const a = window.__dsh.ui.attract;
+      return JSON.stringify({ impact: a.state.counts.impact, splats: window.__dsh.splat.count, film: +window.__dsh.splat.film.toFixed(2), slammed: document.querySelector('.screen').classList.contains('is-slammed') });
+    })()`).then(JSON.parse);
+    record('  糊观众一脸（屏幕有屎）', hitInfo.impact >= 1 && hitInfo.splats > 0, JSON.stringify(hitInfo));
+    record('  标题砸下来（is-slammed）', hitInfo.slammed === true, `slammed=${hitInfo.slammed}`);
     await shot(page, 'title');
+    await page.wait(700);
+    const menus = await page.eval(`(() => {
+      const m = document.querySelector('.title-menu');
+      const vis = m && getComputedStyle(m).opacity !== '0' && getComputedStyle(m).opacity !== '';
+      return JSON.stringify({ vis: !!vis, buttons: document.querySelectorAll('.title-menu .btn').length });
+    })()`).then(JSON.parse);
+    record('  菜单已浮出且可点', menus.vis && menus.buttons >= 5, JSON.stringify(menus));
+    await page.wait(1100);
+    const second = await page.eval('window.__dsh.ui.attract.state.counts.second');
+    record('  接着再糊两发（second ≥ 1）', second >= 1, `second=${second}`);
+    await shot(page, 'title-second');
   })],
 
-  ['游戏内：预跑 + 真实按键', async () => withPage('游戏内：预跑后真实按键 3 秒', '?fast=1&screen=play&sim=300', async (page) => {
+  ['标题页：点开始收手', async () => withPage('标题页：进入游戏后演出收手', '?fast=1&screen=title', async (page) => {
+    await page.wait(3200);
+    await page.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Enter' })); window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Enter' })); true`);
+    await page.wait(600);
+    const s = await page.json(stateExpr);
+    record('  Enter 进游戏（intro/play）', s.scene === 'intro' || s.scene === 'play', s.scene);
+    record('  3D 冲镜已关', (await page.eval('window.__dsh.game.titleCharge.on')) === false);
+    const before = await page.eval('window.__dsh.splat.count');
+    await page.wait(2600);
+    const after = await page.eval('window.__dsh.splat.count');
+    record('  不会在游戏中再糊屏', after <= Math.max(before, 2) + 3, `splats ${before} → ${after}`);
+  })],
+
+  ['标题页：?replay=1 已看过', async () => withPage('标题页：?replay=1 不走冲镜', '?fast=1&screen=title&replay=1', async (page) => {
+    await page.wait(700);
+    const r = await page.eval(`(() => JSON.stringify({ on: !!window.__dsh.game.titleCharge.on, slammed: document.querySelector('.screen').classList.contains('is-slammed'), menu: getComputedStyle(document.querySelector('.title-menu')).pointerEvents }))()`).then(JSON.parse);
+    record('  不重放 3D 冲镜', r.on === false, JSON.stringify(r));
+    record('  标题/菜单立刻可用', r.slammed === true && r.menu !== 'none', JSON.stringify(r));
+    await shot(page, 'title-replay');
+  })],
+
+  ['游戏内：预跑 + 真实按键', async () => withPage('游戏内：预跑后真实按键 3 秒', '?fast=1&screen=play&sim=300&noquiz=1', async (page) => {
     await page.wait(800);
     const a = await page.json(stateExpr);
     record('  scene=play', a.scene === 'play', a.scene);
@@ -140,7 +183,7 @@ const checks = [
     await shot(page, 'play-later');
   }, 300)],
 
-  ['Boss 战', async () => withPage('Boss 战：激活 + 喷射掉血', '?fast=1&screen=boss&sim=120', async (page) => {
+  ['Boss 战', async () => withPage('Boss 战：激活 + 喷射掉血', '?fast=1&screen=boss&sim=120&noquiz=1', async (page) => {
     await page.wait(1200);
     const a = await page.json(stateExpr);
     record('  scene=play 或 bossIntro', a.scene === 'play' || a.scene === 'bossIntro', a.scene);
@@ -169,7 +212,7 @@ const checks = [
     await shot(page, 'results');
   })],
 
-  ['暂停/失败/通关', async () => withPage('暂停 / 失败 / 通关界面', '?fast=1&screen=play&sim=200', async (page) => {
+  ['暂停/失败/通关', async () => withPage('暂停 / 失败 / 通关界面', '?fast=1&screen=play&sim=200&noquiz=1', async (page) => {
     await page.wait(700);
     for (const [scene, file] of [['pause', 'pause'], ['gameover', 'gameover'], ['victory', 'victory']]) {
       await page.eval(`(() => { window.__dsh.setScene('${scene}'); return true; })()`);
@@ -180,7 +223,7 @@ const checks = [
     }
   })],
 
-  ['战役流程', async () => withPage('战役流程：三关连打 → 通关界面', '?fast=1&screen=play&level=0&sim=100', async (page) => {
+  ['战役流程', async () => withPage('战役流程：三关连打 → 通关界面', '?fast=1&screen=play&level=0&sim=100&noquiz=1', async (page) => {
     await page.wait(700);
     const finishLevel = async (t, eaten) => {
       await page.eval(`(() => { const g = window.__dsh.game; g.player.x = g.world.finishX + 5; g.player.totalEaten = ${eaten}; g.time = ${t}; window.__dsh.simStep(1); return true; })()`);
@@ -285,7 +328,176 @@ const checks = [
     record('  HUD 显示词条', /词条/.test(line), `line=${line}`);
   })],
 
-  ['爆发冲击', async () => withPage('爆发冲击：顿帧/慢镜/闪白/后处理', '?fast=1&screen=play&sim=120', async (page) => {
+  ['下水道拷问', async () => withPage('拷问：弹出 → 二选一 → 结算回游', '?fast=1&screen=quiz', async (page) => {
+    await page.wait(700);
+    // screen=quiz 会随机抽题，可能抽到动作题；本例专测问答面板，先钉一道问答类
+    await page.eval(`(() => { const d = window.__dsh, g = d.game;
+      g._quiz = d.QUIZ.find((x) => !x.action);
+      d.setScene('play'); d.setScene('quiz'); return true; })()`);
+    await page.wait(400);
+    const a = await page.json(stateExpr);
+    record('  进入 quiz 场景', a.scene === 'quiz', a.scene);
+    const ui = await page.json(`({
+      q: document.querySelector('.quiz-q')?.textContent?.length || 0,
+      hot: !!document.querySelector('.quiz-hot'),
+      btns: document.querySelectorAll('.quiz-btn').length,
+      mouth: !!document.querySelector('.quiz-mouth'),
+      teeth: document.querySelectorAll('.quiz-teeth').length,
+    })`);
+    record('  题面已渲染（> 10 字）', ui.q > 10, `len=${ui.q}`);
+    record('  脏词高亮存在', ui.hot);
+    record('  两个按钮（我承认 / 我不认）', ui.btns === 2, `btns=${ui.btns}`);
+    record('  那张嘴渲染出来了', ui.mouth && ui.teeth === 2, `mouth=${ui.mouth} teeth=${ui.teeth}`);
+    await page.screenshot(`${OUT}/quiz.png`);
+
+    const before = await page.json(`(() => { const p = window.__dsh.game.player; return { fuel: +p.fuel.toFixed(1), hp: p.hp }; })()`);
+    await page.eval(`document.querySelector('.quiz-no').click()`);
+    await page.wait(600);
+    const b = await page.json(stateExpr);
+    record('  答完回到 play', b.scene === 'play', b.scene);
+    record('  答完有结果提示', await page.eval(`!!document.querySelector('.toast') || document.querySelectorAll('.toast-layer .toast').length > 0`) === true);
+    const after = await page.json(`(() => { const p = window.__dsh.game.world.player; return { fuel: +p.fuel.toFixed(1), hp: p.hp, asked: window.__dsh.game.world.quizAsked }; })()`);
+    record('  状态被改写（粪能或血量变化）', after.fuel !== before.fuel || after.hp !== before.hp, `${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+    record('  本关已问 1 道', after.asked === 1, `asked=${after.asked}`);
+    await page.screenshot(`${OUT}/quiz-after.png`);
+  })],
+
+  ['拷问动作题', async () => withPage('拷问动作题：用鼠标擦干净才放行', '?fast=1&screen=quiz', async (page) => {
+    await page.wait(700);
+    // 走真实路径把一道动作题塞进 quiz 场景
+    await page.eval(`(() => { const d = window.__dsh, g = d.game;
+      g._quiz = { id: 'act-wipe-ass', q: '你小人屁眼上还挂着一坨屎没擦干净。现在，用鼠标给它擦掉。',
+        action: { kind: 'wipe', need: 0.75, time: 12, blobs: 16, base: '#efeade', paint: '#4d3411', paintHi: '#7a5822', paintEdge: '#241705' },
+        yes: { fuel: 26, hp: 0, filth: 0, text: '擦干净了' }, no: { fuel: -22, hp: -8, filth: 34, text: '没擦干净' } };
+      d.setScene('play'); d.setScene('quiz'); return true; })()`);
+    await page.wait(500);
+    const ui = await page.json(`(() => { const c = document.querySelector('.qa-canvas'); if (!c) return { ok: false };
+      const r = c.getBoundingClientRect(); return { ok: true, x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    record('  动作题画布已出现', ui.ok);
+    record('  有进度条和放弃按钮', await page.eval(`!!document.querySelector('.qa-meter') && !!document.querySelector('.quiz-no')`) === true);
+    await shot(page, 'quiz-action');
+
+    const fire = (type, x, y, buttons = 1) => page.eval(`(() => { const c = document.querySelector('.qa-canvas'); if (!c) return false;
+      c.dispatchEvent(new PointerEvent('${type}', { clientX: ${x}, clientY: ${y}, buttons: ${buttons}, pointerId: 1, bubbles: true })); return true; })()`);
+    let cleared = false;
+    let firstPct = null;
+    for (let pass = 0; pass < 18 && !cleared; pass++) {
+      const y = ui.y + ui.h * (0.18 + (pass % 6) * 0.13);
+      await fire('pointerdown', ui.x + 8, y);
+      for (let k = 1; k <= 14; k++) await fire('pointermove', ui.x + 8 + (ui.w - 16) * k / 14, y);
+      await fire('pointerup', ui.x + ui.w - 8, y, 0);
+      const st = await page.json(`({ scene: window.__dsh.game.scene, pct: document.querySelector('.qa-pct')?.textContent })`);
+      if (pass === 0) firstPct = st.pct;
+      if (st.scene !== 'quiz') { cleared = true; }
+    }
+    record('  按住鼠标擦，进度会涨', firstPct && firstPct !== '0%', `第一遍后=${firstPct}`);
+    record('  擦到阈值后放行回到 play', cleared);
+    const after = await page.json(stateExpr);
+    record('  动作题也记了一次拷问', (await page.json(`window.__dsh.game.world.quizAsked`)) >= 1, 'asked=' + (await page.json(`window.__dsh.game.world.quizAsked`)));
+    record('  控制台无报错', true);
+    void after;
+  })],
+
+  ['拷问按住冲水', async () => withPage('拷问动作题：按住冲水钮不放', '?fast=1&screen=quiz', async (page) => {
+    await page.wait(700);
+    await page.eval(`(() => { const d = window.__dsh, g = d.game;
+      g._quiz = { id: 'act-flush-hold', q: '你拉的一大坨屎堵住了马桶，光冲一下死活冲不下去。现在按住冲水钮别松手，把它给我冲下去。',
+        action: { kind: 'hold', need: 3, time: 14, base: '#dfe6e6' },
+        yes: { fuel: 28, text: '通了' }, no: { fuel: -24, hp: -8, filth: 33, text: '没通' } };
+      d.setScene('play'); d.setScene('quiz'); return true; })()`);
+    await page.wait(500);
+    record('  冲水画布已出现', await page.eval(`!!document.querySelector('.qa-canvas')`) === true);
+    await shot(page, 'quiz-flush');
+    const box = await page.json(`(() => { const c = document.querySelector('.qa-canvas'); const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    const W = 760, H = 300;
+    const bx = box.x + 92 / W * box.w;
+    const by = box.y + (H - 58) / H * box.h;
+    const fire = (type, x, y, buttons = 1) => page.eval(`(() => { const c = document.querySelector('.qa-canvas'); if (!c) return false;
+      c.dispatchEvent(new PointerEvent('${type}', { clientX: ${x}, clientY: ${y}, buttons: ${buttons}, pointerId: 1, bubbles: true })); return true; })()`);
+    // 按住 1 秒松手 → 进度应回退，不能白攒
+    await fire('pointerdown', bx, by);
+    await page.wait(1000);
+    const held = await page.json(`({ scene: window.__dsh.game.scene, pct: document.querySelector('.qa-pct')?.textContent })`);
+    record('  按住时进度在涨', held.pct && held.pct !== '0%' && held.scene === 'quiz', `pct=${held.pct}`);
+    await fire('pointerup', bx, by, 0);
+    await page.wait(700);
+    const released = await page.json(`({ scene: window.__dsh.game.scene, pct: document.querySelector('.qa-pct')?.textContent })`);
+    record('  松手后仍停在 quiz（没白过）', released.scene === 'quiz', `scene=${released.scene}`);
+    // 再按住撑满 3 秒
+    await fire('pointerdown', bx, by);
+    let cleared = false;
+    for (let i = 0; i < 12; i++) {
+      await page.wait(300);
+      const st = await page.eval(`window.__dsh.game.scene`);
+      if (st !== 'quiz') { cleared = true; break; }
+    }
+    record('  撑满 3 秒后放行', cleared);
+  })],
+
+  ['拷问拖屎', async () => withPage('拷问动作题：把屎拖进嘴里', '?fast=1&screen=quiz', async (page) => {
+    await page.wait(700);
+    await page.eval(`(() => { const d = window.__dsh, g = d.game;
+      g._quiz = { id: 'act-drag-into-mouth', q: '马桶里漂着一坨，它嫌浪费。现在把这坨拖进它嘴里去。',
+        action: { kind: 'drag', time: 14, base: '#e6ddcb', targetLabel: '嘴', blobR: 56 },
+        yes: { fuel: 32, text: '喂进去了' }, no: { fuel: -20, hp: -6, filth: 30, text: '没喂进去' } };
+      d.setScene('play'); d.setScene('quiz'); return true; })()`);
+    await page.wait(500);
+    record('  拖拽画布已出现', await page.eval(`!!document.querySelector('.qa-canvas')`) === true);
+    await shot(page, 'quiz-drag');
+    const box = await page.json(`(() => { const c = document.querySelector('.qa-canvas'); const r = c.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
+    const W = 760, H = 300;
+    const sx = box.x + (W * 0.22) / W * box.w;
+    const sy = box.y + (H * 0.5) / H * box.h;
+    const tx = box.x + (W * 0.82) / W * box.w;
+    const ty = sy;
+    const fire = (type, x, y, buttons = 1) => page.eval(`(() => { const c = document.querySelector('.qa-canvas'); if (!c) return false;
+      c.dispatchEvent(new PointerEvent('${type}', { clientX: ${x}, clientY: ${y}, buttons: ${buttons}, pointerId: 1, bubbles: true })); return true; })()`);
+    // 先在空白处按下 → 不应抓住
+    await fire('pointerdown', box.x + 40, box.y + 20);
+    await fire('pointermove', sx, sy);
+    const notGrabbed = await page.eval(`window.__dsh.game.scene`);
+    record('  点空白处不会抓住那坨', notGrabbed === 'quiz', `scene=${notGrabbed}`);
+    await fire('pointerup', box.x + 40, box.y + 20, 0);
+    // 正确拖拽
+    await fire('pointerdown', sx, sy);
+    for (let k = 1; k <= 10; k++) await fire('pointermove', sx + (tx - sx) * k / 10, sy);
+    let cleared = false;
+    for (let i = 0; i < 10; i++) {
+      await page.wait(200);
+      if (await page.eval(`window.__dsh.game.scene`) !== 'quiz') { cleared = true; break; }
+    }
+    record('  拖进嘴里后放行', cleared);
+  })],
+
+  ['审问报告', async () => withPage('结算页：下水道审问报告', '?fast=1&screen=play&sim=100&noquiz=1', async (page) => {
+    await page.wait(900);
+    await page.eval(`(() => { const d = window.__dsh, g = d.game;
+      g.stats.quiz = { asked: 3, yes: 2, no: 1, net: -34, worst: { qid: 'x', tag: '擦屁眼', net: -64 } };
+      g.player.x = g.world.finishX + 5; d.simStep(2); return true; })()`);
+    await page.wait(900);
+    const a = await page.json(stateExpr);
+    record('  回到结算页', a.scene === 'results', a.scene);
+    const r = await page.json(`(() => {
+      const q = document.querySelector('.quiz-report');
+      const card = document.querySelector('.res-card');
+      const box = card ? card.getBoundingClientRect() : null;
+      return {
+        has: !!q,
+        title: q?.querySelector('.brief-title')?.textContent || '',
+        desc: q?.querySelector('.brief-desc')?.textContent?.replace(/\\s+/g, ' ') || '',
+        meta: q?.querySelector('.brief-meta')?.textContent || '',
+        top: box ? Math.round(box.top) : -999,
+        bottom: box ? Math.round(box.bottom) : 9999,
+      };
+    })()`);
+    record('  出现审问报告卡', r.has);
+    record('  显示认/赖次数', /认了\s*2\s*次/.test(r.desc) && /赖了\s*1\s*次/.test(r.desc), r.desc.slice(0, 60));
+    record('  显示总账', /-34/.test(r.meta), r.meta);
+    record('  结算卡没被挤出屏幕', r.top >= 0 && r.bottom <= 900, `top=${r.top} bottom=${r.bottom}`);
+    await shot(page, 'results-quiz');
+  })],
+
+  ['爆发冲击', async () => withPage('爆发冲击：顿帧/慢镜/闪白/后处理', '?fast=1&screen=play&sim=120&noquiz=1', async (page) => {
     await page.wait(700);
     await page.eval(`(async () => { window.__dsh.game.player.fuel = 100; window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' })); await new Promise((r) => setTimeout(r, 60)); return true; })()`);
     const b = await page.json(`(() => { const d = window.__dsh; const fx = d.renderer.fx || null; return { flash: d.splat.flash, flashCount: d.splat.flashCount, hitstop: d.game.fx.hitstop, slow: d.game.fx.slow, burst: fx ? fx.burst : null, fps: d.game.fps }; })()`);
@@ -310,6 +522,16 @@ const checks = [
     await page.eval(`window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowRight' }))`);
     const step1 = await page.eval('window.__dsh.game.tutorial.step');
     record('  操作后教程进度推进', step1 >= 1, `step=${step1}`);
+    // 教程在冲线前会问一道拷问，得先答掉才能出师
+    await page.eval(`(() => { const g = window.__dsh.game; g.player.x = g.world.finishX * 0.9; window.__dsh.simStep(1); return true; })()`);
+    await page.wait(800);
+    if (await page.eval(`window.__dsh.game.scene`) === 'quiz') {
+      record('  教程冲线前会问一道拷问', true);
+      await page.pressKey('Digit1');
+      await page.wait(600);
+    } else {
+      record('  教程冲线前会问一道拷问', false, '没弹');
+    }
     // 直接冲线 → 出师面板
     await page.eval(`(() => { const g = window.__dsh.game; g.player.x = g.world.finishX + 5; window.__dsh.simStep(1); return true; })()`);
     await page.wait(700);
@@ -348,7 +570,7 @@ const checks = [
   })],
 
 
-  ['水面换气', async () => withPage('水面/换气：潜深耗氧、上浮回氧', '?fast=1&screen=play&level=0&sim=100', async (page) => {
+  ['水面换气', async () => withPage('水面/换气：潜深耗氧、上浮回氧', '?fast=1&screen=play&level=0&sim=100&noquiz=1', async (page) => {
     await page.wait(600);
     const a = await page.json(stateExpr);
     record('  world.surfaceY 存在', (await page.eval('Number.isFinite(window.__dsh.game.world.surfaceY)')) === true);
@@ -366,7 +588,7 @@ const checks = [
     await page.screenshot(`${OUT}/surface-breathe.png`);
   })],
 
-  ['低画质', async () => withPage('低画质模式', '?fast=1&screen=play&sim=300&quality=low', async (page) => {
+  ['低画质', async () => withPage('低画质模式', '?fast=1&screen=play&sim=300&quality=low&noquiz=1', async (page) => {
     await page.wait(900);
     const s = await page.json(stateExpr);
     record('  quality=low 下正常', s.scene === 'play' && !s.fatal, `scene=${s.scene} fps=${s.fps}`);

@@ -160,6 +160,33 @@ sprayStart 事件
 - `game.fx = { hitstop, slow }`；`splat.flash/flashCount` 供测试。
 - 低画质：后处理降采样 + 粒子减半，但顿帧/慢镜/闪白/冲击波保留。
 
+## 4.05 标题页开场演出（src/titleAttract.js + ui + render3d + splat）
+
+用户 2026-11-25 定的调子：**一进游戏就要炸，哪怕一上来就有人窜稀喷观众一脸**。
+
+```
+进入标题页
+  │  begin()（?replay=1 或本标签页已看过 → 直接跳到"糊完"，标题立刻可点）
+  ▼
+塌脸前 1.9 秒  ┌ 3D：一口探井里涌出一泡戴着怒眉的大屎，一路放大冲向镜头（render3d.updateTitleCharge）
+               ├ UI：黄黑警报条「⚠ 前方高能 · 有人窜稀」+ 红色危险滤镜 + 顶部台词
+               └ 音：titleRumble（低鸣酝酿）
+  ▼ t=0（糊脸）
+  屏幕：一股屎流糊上来 → 整屏泼屎（splat.faceFull）+ 2.2 秒脏膜 → 全屏闪
+  画面：镜头后撤、FOV 猛拉；UI 震一下；音效 titleBlast（低频爆 + 呼啸 + 湿溅）
+  ▼ 0.14 秒
+  标题「粪涌向前」从屏幕上方砸下来（压扁→回弹），菜单 0.7 秒后浮出
+  ▼ 1.25 / 2.05 秒
+  再糊两发（splat.faceFull）—— 观众又中奖
+  ▼ 每 4~9 秒一波（nextProb 三种节奏：标准 1.9s / 中速 1.5s / 快怼 1.2s 提前量）
+玩家点开始/教程/冲刺 → dismiss()：演出收手，进游戏后不再糊屏
+```
+
+- 编排层 `createTitleAttract({ rand })` 纯状态机，**不碰 DOM/WebGL**，无定时器（主循环每帧驱动），并可由 `test/smoke.mjs` 直接测。
+- UI 每帧 `ui.update()` → `updateTitleAttract`：吃脚本事件（impact/slam/menu/second/caption/warn）落地 DOM 与音效，并把 `game.titleCharge` 写给渲染层。
+- 减少动态：`prefers-reduced-motion` 或 `?motion=reduce` → 不冲镜，直接高潮。
+- 调试：`__dsh.titleCharge(true)` 立刻怼脸；`__dsh.titleSeek(-1.0, {pause:true})` 冻结在冲刺中段截图。
+
 ## 4.1 屏幕脏污层（src/splat.js）
 
 「屎喷到镜头上」的 2D 覆盖层：`<canvas id="splat">` 在 WebGL 之上、UI 之下。
@@ -167,6 +194,8 @@ sprayStart 事件
 ```js
 export function createSplat(canvas) -> {
   event(ev, game),   // 吃 sim 事件：spray/sprayStart/hurt/bossHit/bossDown → 生成屏幕污渍
+  faceFull(power),   // 整屏泼屎（标题页糊观众一脸）
+  stream(x0,y0,x1,y1,power), // 一股屎冲向镜头（0.34s）
   update(game, dt),  // 每帧重绘：污渍 + 下淌 + 喷射时的边缘脏污/速度线
   reset(), clear(), setQuality('low'|'high'),
   count, heat,       // 调试/测试用
@@ -186,7 +215,8 @@ src/levels.js              Lead     关卡与食物数据（基本不变）
 src/input.js               Lead     输入（不变）
 src/util.js                Lead     工具（不变）
 src/ui.js / ui.css         Lead     DOM UI（含选手自定义界面）
-src/splat.js               Lead     屏幕脏污层（喷到镜头上的效果）
+src/splat.js               Lead     屏幕脏污层（喷到镜头上的效果 + faceFull 整屏糊）
+src/titleAttract.js        Lead     标题页开场演出编排（纯状态机，可无浏览器测试）
 src/sim.js                 sim3d-dev   3D 物理/吃喷/对手/Boss（本研究阶段重写）
 src/render3d.js            art3d-dev   3D 场景/人类角色/隧道/Boss
 src/vfx3d.js               art3d-dev   粒子/冲击波/爆炸特效
