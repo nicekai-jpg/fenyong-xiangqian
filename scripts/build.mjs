@@ -100,6 +100,67 @@ if (html.includes('./src/') || html.includes('./styles.css')) {
 rmSync(DIST, { recursive: true, force: true });
 mkdirSync(BUILD_DIR, { recursive: true });
 
+/** 分享落点页：朋友点开链接 → 先看到一张"糊了一脸的标题"预览 + 开始玩按钮 + 说明入口 */
+const sharePage = `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<meta name="theme-color" content="#05060a" />
+<title>粪涌向前 · DEEP SEA DELUGE</title>
+<meta property="og:title" content="粪涌向前 DEEP SEA DELUGE" />
+<meta property="og:description" content="国产3A喷屎游泳竞速。一进游戏就有人窜稀喷你一脸，糊了还能擦。开声音服用效果更佳。" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh; display: grid; place-items: center; background: #05060a; color: #f4efe3;
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    padding: 24px; background-image: radial-gradient(120% 80% at 50% 0%, #16211a 0%, #05060a 60%);
+  }
+  .card { width: min(720px, 100%); }
+  .kicker { color: #ffd76a; letter-spacing: .3em; font-size: 13px; }
+  h1 {
+    font-family: "Songti SC", "STSong", "SimSun", serif; font-weight: 900; font-size: clamp(56px, 12vw, 108px);
+    line-height: 1.02; letter-spacing: .06em; margin: 10px 0 6px;
+    background: linear-gradient(180deg, #fffaea 0%, #ffd76a 40%, #d3a03a 72%, #7d5713 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .en { color: rgba(255, 215, 106, .6); letter-spacing: .4em; font-size: 14px; }
+  .pitch { margin-top: 22px; line-height: 1.9; color: rgba(244, 239, 227, .8); font-size: 16px; }
+  .pitch b { color: #ffd76a; }
+  .btns { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+  a.btn {
+    display: inline-block; padding: 14px 28px; text-decoration: none; color: #171004; font-weight: 700;
+    background: linear-gradient(180deg, #ffe7a3, #ffd76a); letter-spacing: .06em;
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+  }
+  a.link { color: rgba(244, 239, 227, .7); font-size: 14px; align-self: center; }
+  .tips { margin-top: 26px; font-size: 13px; line-height: 1.8; color: rgba(244, 239, 227, .45); }
+  .tips kbd { border: 1px solid rgba(255, 215, 106, .4); padding: 1px 6px; border-radius: 3px; color: #ffd76a; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="kicker">国产3A · 喷屎游泳竞速</div>
+    <h1>粪涌向前</h1>
+    <div class="en">DEEP SEA DELUGE</div>
+    <p class="pitch">
+      一进游戏就<b>有人窜稀喷你一脸</b> —— 1.9 秒怼到镜头，糊满屏幕，标题砸下来；
+      之后每隔几秒再来一发，每发来路、形状、台词都不重样。糊了可以<b>擦一把</b>。<br />
+      吃，就是一切。吃得越多，喷得越炸，也越沉。
+    </p>
+    <div class="btns">
+      <a class="btn" href="./FenYongXiangQian.html">开始玩</a>
+      <a class="link" href="./HOW-TO-PLAY.txt">怎么玩（说明）</a>
+    </div>
+    <p class="tips">
+      建议用电脑 Chrome / Edge 打开，<b>开声音</b>。第一次玩先点标题页的「新手教程」，约 30 秒出师。<br />
+      操作：<kbd>←</kbd><kbd>→</kbd> 走位 · <kbd>空格</kbd> 喷射 · <kbd>C</kbd> 切视角 · <kbd>P</kbd> 暂停 · <kbd>M</kbd> 静音
+    </p>
+  </div>
+</body>
+</html>`;
+
 const playerGuide = `《粪涌向前》DEEP SEA DELUGE —— 玩家说明
 ========================================
 
@@ -158,6 +219,12 @@ const playerGuide = `《粪涌向前》DEEP SEA DELUGE —— 玩家说明
   1 → 臭水大坝   2 → 暗流生鲜市场   3 → 马桶神殿（Boss 战）
   Boss 吸气时按住“←”往回游，它张嘴时对着嘴喷，才掉血。
 
+一进游戏会先被糊一脸（这是故意的）：
+  标题页一进来，下水道里就有一泡大屎朝你冲过来 —— 1.9 秒怼到镜头，
+  屏幕糊满、标题从天上砸下来，后面还会隔几秒再来一发，每发的来路/形状/台词都不一样。
+  糊完之后右上角会写「#07 · 从左墙横插过来 · 螺旋」，右下角有「✋ 擦一把」可以抹一下视线。
+  不想看就按 Enter / 点「开始游戏」，进游戏后就不再糊屏。
+
 常见问题：
   · 打不开 / 白屏：换 Chrome 或 Edge 打开；Safari 也可以。
   · 没声音：先点一下画面或按任意键（浏览器要求先交互才允许放声音）。
@@ -170,7 +237,7 @@ const single = html;
 writeFileSync(join(DIST, '粪涌向前.html'), single);
 writeFileSync(join(DIST, 'FenYongXiangQian.html'), single);
 writeFileSync(join(BUILD_DIR, 'FenYongXiangQian.html'), single);
-writeFileSync(join(BUILD_DIR, 'index.html'), single); // Netlify Drop / GitHub Pages 用
+writeFileSync(join(BUILD_DIR, 'index.html'), sharePage); // Netlify Drop / GitHub Pages：落地页链接
 writeFileSync(join(BUILD_DIR, 'HOW-TO-PLAY.txt'), '\ufeff' + playerGuide, 'utf8');
 
 // 打成 zip（ASCII 文件名，Windows 解压不乱码）
@@ -186,5 +253,5 @@ const kb = (n) => `${(n / 1024).toFixed(0)} KB`;
 console.log(`✓ dist/粪涌向前.html              ${kb(Buffer.byteLength(single))}`);
 console.log(`✓ dist/FenYongXiangQian.html      ${kb(Buffer.byteLength(single))}`);
 console.log(`✓ dist/share/FenYongXiangQian.html`);
-console.log(`✓ dist/share/index.html            （可直接拖到 Netlify Drop 变网址）`);
+console.log(`✓ dist/share/index.html            分享落点页（拖到 Netlify Drop 就把这个目录变成网址）`);
 console.log(`✓ dist/share/HOW-TO-PLAY.txt`);
