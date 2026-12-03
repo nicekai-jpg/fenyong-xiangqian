@@ -13,7 +13,7 @@ const KEY_MAP = {
   Enter: 'confirm', NumpadEnter: 'confirm',
   KeyF: 'fullscreen',
   KeyC: 'camera',
-  Digit1: 'opt1', Digit2: 'opt2', Digit3: 'opt3',
+  Digit1: 'opt1', Digit2: 'opt2', Digit3: 'opt3', Digit4: 'opt4',
   KeyN: 'next',
 };
 

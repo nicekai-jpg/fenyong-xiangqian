@@ -11,9 +11,9 @@ import { createTitleAttract } from './titleAttract.js';
 
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
-import { createWorld, updateSim, applyQuizChoice, nextQuizIndex, rollUpgradeChoices, pickUpgrade, UPGRADES } from './sim.js';
+import { createWorld, updateSim, applyQuizChoice, nextQuizIndex, rollUpgradeChoices, pickUpgrade, UPGRADES, QUIZ_ENTER_TIME, quizTotal } from './sim.js';
 import { LEVELS, getLevel, TUTORIAL, SPRINT, SPRINT_LEVELS } from './levels.js';
-import { QUIZ, rollQuiz } from './quiz.js';
+import { QUIZ, rollQuiz, ENTER_QUIZ, enterResult } from './quiz.js';
 
 /* ------------------------------ 启动环境 ------------------------------ */
 const canvas = document.getElementById('game');
@@ -115,6 +115,7 @@ const handlers = {
   onNextLevel() { goNextLevel(); },
   onPickUpgrade(id) { chooseUpgrade(id); },
   onQuizAnswer(choice) { answerQuiz(choice); },
+  onQuizEnterAnswer(side) { answerEnterQuiz(side); },
   onTitle() { setScene('title'); },
   onToggleMute() { toggleMute(); },
   onToggleCamera() { toggleCamera(); },
@@ -137,6 +138,11 @@ const TUTORIAL_STEPS = [
 /* ------------------------------ 场景机 ------------------------------ */
 function setScene(name) {
   if (!SCENES.includes(name)) name = 'play';
+  // 离开戏（暂停/结算/切关）时嘴自己闭上：没答上的算「躲过一劫」
+  if (name !== 'play' && enter) {
+    closeEnterQuiz();
+    game.stats.quiz.dodged = (game.stats.quiz.dodged ?? 0) + 1;
+  }
   game.scene = name;
   game.sceneT = 0;
   input.setEnabled(true);
@@ -413,17 +419,80 @@ function answerQuiz(choice) {
   game._quizPending = null;
   setScene('play');
   // 答完让玩家立刻看到自己吃了什么亏/占了什么便宜（走 play 场景的 flavor 提示）
-  if (gains) {
-    const bits = [];
-    if (gains.fuel) bits.push(`粪能 ${gains.fuel > 0 ? '+' : ''}${Math.round(gains.fuel)}`);
-    if (gains.hp) bits.push(`血 ${gains.hp > 0 ? '+' : ''}${Math.round(gains.hp)}`);
-    if (gains.filth) bits.push(`糊屏 +${Math.round(gains.filth)}%`);
-    ui.toast?.(`${bits.join(' · ')}`, 2000);
+  announceQuizGains(gains);
+}
+
+/** 答完把「挂了什么词条」单独喊一声：粪能加减很薄，词条才是能感觉到的 */
+function announceQuizGains(gains) {
+  if (!gains) return;
+  const bits = [];
+  if (gains.fuel) bits.push(`粪能 ${gains.fuel > 0 ? '+' : ''}${Math.round(gains.fuel)}`);
+  if (gains.hp) bits.push(`血 ${gains.hp > 0 ? '+' : ''}${Math.round(gains.hp)}`);
+  if (gains.filth) bits.push(`糊屏 +${Math.round(gains.filth)}%`);
+  if (gains.boon) ui.toast?.(`它认了 · 换到「${gains.boonName}」`, 2600);
+  if (gains.hex) ui.toast?.(`它记仇了 · 身上挂了「${gains.hexName}」`, 2600);
+  if (bits.length) ui.toast?.(bits.join(' · '), 1800);
+}
+
+/* ---- 途中拷问：水里伸出的嘴，游戏不暂停 ---- */
+// 当前正在说话的那一道（sim 只负责开窗倒计时，题目本身由 main 抽）
+let enter = null;
+
+/** 抽一道途中题挂到底部答题条上（倒计时由 syncEnterQuiz 每帧推） */
+function armEnterQuiz() {
+  const q = { ...(rollQuiz({ pool: 'enter' }) || ENTER_QUIZ[0]), pool: 'enter' };
+  enter = { q, t: game._quizEnter?.t ?? QUIZ_ENTER_TIME, id: game._quizEnter?.id ?? null };
+  if (enter.id == null) enter.id = `local-${Math.random()}`;
+  if (game.scene === 'play') {
+    ui.showQuizEnter?.(q, game, enter.t, quizTotal(game));
+    audio.playEvent?.({ type: 'quizOpen' });
+  }
+}
+
+function closeEnterQuiz() {
+  enter = null;
+  // 这张嘴已经答过/被收走：把世界里的窗口也关掉，否则下一帧又会把它挂回来
+  if (game._quizEnter) { game._quizEnter.live = false; game._quizEnter.t = 0; }
+  ui.hideQuizEnter?.();
+}
+
+/** 玩家选了一个走向：结算 → 关条 → toast，接着游 */
+function answerEnterQuiz(side) {
+  if (!enter) return;
+  const q = enter.q;
+  if (side === 'dodge') {
+    // 躲：不认也不罚，但那道题当作没答上（进结算的「躲过一劫」）
+    ui.toast?.('你闭嘴往前游，它骂了你一句', 1800);
+    closeEnterQuiz();
+    game.stats.quiz.dodged = (game.stats.quiz.dodged ?? 0) + 1;
+    return;
+  }
+  const sideKey = enterResult(q, side) ? side : 'no';   // 结果表里没有这个走向就走「不认」
+  const gains = game.world ? applyQuizChoice(game, q, sideKey) : null;
+  announceQuizGains(gains);
+  closeEnterQuiz();
+}
+
+/** 每帧：sim 开了窗前挂题目、推进倒计时条；窗口关了/场景走了就摘掉 */
+function syncEnterQuiz() {
+  const st = game._quizEnter;
+  if (st && st.live && game.scene === 'play' && !game.dead) {
+    // 同一个嘴只挂一次；上一张在退场动画里也别重挂
+    if (!enter || enter.id !== st.id) armEnterQuiz();
+    if (enter) {
+      const left = Math.max(0, st.t);
+      ui.updateQuizEnter?.(left / QUIZ_ENTER_TIME, left);
+    }
+  } else if (enter && (game.scene !== 'play' || !st || !st.live || game.dead)) {
+    // 超时 / 死亡 / 切场景：嘴自己闭上。没答上的一律记进「躲过一劫」，不算回答
+    closeEnterQuiz();
+    game.stats.quiz.dodged = (game.stats.quiz.dodged ?? 0) + 1;
   }
 }
 
 /** 场景跳转：模拟层打上 flags.quiz 之后由 stepSim 调用 */
 function enterQuiz(index) {
+  closeEnterQuiz();          // 会暂停的那种拷问顶上来了，途中的嘴先闭上
   game._quizPending = index;
   ui.setHUDVisible?.(false);
   setScene('quiz');
@@ -501,6 +570,7 @@ function stepSim(dt) {
   }
   if (steps === 4) accumulator = 0;
   if (steps > 0) {
+    syncEnterQuiz();
     // 模拟后处理：场景跳转（注意顺序：Boss 电影化优先于结算）
     if (game.flags.bossIntro) {
       game.flags.bossIntro = false;
@@ -671,6 +741,13 @@ function frame(now) {
       if (game.sceneT > 2.9) setScene('results');
       break;
     case 'play': {
+      // 途中拷问的嘴开着时：1/2/3 选，4 闭嘴往前游
+      if (enter) {
+        if (input.consume('opt1')) answerEnterQuiz(enter.q?.choices?.[0]?.side || 'yes');
+        else if (input.consume('opt2')) answerEnterQuiz(enter.q?.choices?.[1]?.side || 'no');
+        else if (input.consume('opt3')) answerEnterQuiz(enter.q?.choices?.[2]?.side || 'dodge');
+        else if (input.consume('opt4')) answerEnterQuiz('dodge');
+      }
       const fx = game.fx;
       if (fx.hitstop > 0) {
         fx.hitstop -= dt; // 顿帧：sim 不动，但画面继续渲染（粒子和后处理继续动）

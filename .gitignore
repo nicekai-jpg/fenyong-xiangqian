@@ -2,3 +2,6 @@
 __pycache__/
 node_modules/
 /tmp/
+
+# dist/ 是打包产物，不再入库；跑 npm run build 随时重新生成
+dist/

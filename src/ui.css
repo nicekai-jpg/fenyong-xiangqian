@@ -2220,3 +2220,120 @@
 .quiz-report.winner .brief-title { color: #b7ff6a; }
 .quiz-report.lost { border-color: rgba(255, 90, 77, .55); }
 .quiz-report.lost .brief-title { color: #ff8b7a; }
+
+/* ---- 途中拷问：水底伸出的嘴 + 底部答题条（不挡画面，游戏照游） ---- */
+.quiz-enter {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--u) * 26);
+  transform: translateX(-50%);
+  width: min(calc(var(--u) * 760), 86%);
+  display: flex;
+  align-items: stretch;
+  gap: calc(var(--u) * 12);
+  padding: calc(var(--u) * 10) calc(var(--u) * 16) calc(var(--u) * 12) calc(var(--u) * 12);
+  background: linear-gradient(180deg, rgba(26, 14, 4, .92), rgba(12, 6, 2, .94));
+  border: 1px solid rgba(255, 140, 60, .42);
+  border-radius: calc(var(--u) * 14);
+  box-shadow: 0 calc(var(--u) * 10) calc(var(--u) * 34) rgba(0, 0, 0, .55),
+              inset 0 0 calc(var(--u) * 26) rgba(255, 110, 40, .10);
+  pointer-events: auto;
+  z-index: 6;
+  transition: opacity .24s ease, transform .24s ease;
+}
+.quiz-enter.out { opacity: 0; transform: translateX(-50%) translateY(calc(var(--u) * 14)); }
+/* 嘴：一排牙，答得越晚越合，压得住 */
+.qe-mouth {
+  flex: 0 0 auto;
+  width: calc(var(--u) * 46);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--u) * 3);
+}
+.qe-mouth i {
+  display: block;
+  height: calc(var(--u) * 6);
+  background: linear-gradient(90deg, #f4ecd8, #cbbfa0);
+  clip-path: polygon(0 0, 100% 0, 92% 100%, 8% 100%);
+  opacity: .85;
+}
+.quiz-enter.warn .qe-mouth i { background: linear-gradient(90deg, #ffb15c, #ff6a4d); opacity: 1; }
+.qe-body { flex: 1; min-width: 0; }
+.qe-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(var(--u) * 10);
+  font-size: calc(var(--u) * 11);
+  letter-spacing: .18em;
+  color: rgba(255, 177, 92, .78);
+}
+.qe-head .qe-left { color: rgba(244, 239, 227, .5); letter-spacing: .06em; }
+.qe-head .qe-left b { color: #ffb15c; font-size: calc(var(--u) * 15); }
+.quiz-enter.warn .qe-head .qe-left b { color: #ff6a4d; }
+.qe-q {
+  margin: calc(var(--u) * 6) 0 calc(var(--u) * 8);
+  font-size: calc(var(--u) * 19);
+  line-height: 1.35;
+  color: #ffe8d6;
+  text-shadow: 0 0 calc(var(--u) * 10) rgba(0, 0, 0, .6);
+}
+.qe-opts { display: flex; gap: calc(var(--u) * 9); }
+.qe-opt {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--u) * 7);
+  padding: calc(var(--u) * 7) calc(var(--u) * 8);
+  font: inherit;
+  font-size: calc(var(--u) * 15);
+  color: #f4efe3;
+  background: rgba(255, 255, 255, .05);
+  border: 1px solid rgba(255, 177, 92, .34);
+  border-radius: calc(var(--u) * 8);
+  cursor: pointer;
+  transition: background .12s ease, border-color .12s ease, transform .08s ease;
+}
+.qe-opt:hover, .qe-opt:focus-visible {
+  background: rgba(255, 177, 92, .18);
+  border-color: #ffb15c;
+}
+.qe-opt:active { transform: translateY(1px); }
+.qe-opt .qe-key {
+  font-size: calc(var(--u) * 11);
+  color: rgba(255, 177, 92, .85);
+  border: 1px solid currentColor;
+  border-radius: calc(var(--u) * 4);
+  padding: 0 calc(var(--u) * 4);
+}
+.qe-bar {
+  margin-top: calc(var(--u) * 8);
+  height: calc(var(--u) * 3);
+  background: rgba(255, 255, 255, .08);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.qe-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ffb15c, #ff6a4d);
+  transition: width .1s linear;
+}
+.quiz-enter.warn { border-color: rgba(255, 90, 77, .72); }
+
+/* ---- 体型面板下面那条「嘴给的」：拷问换来的加成（绿）和霉头（红） ---- */
+.quiz-load-line { display: none; }
+.quiz-load-line.on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--u) * 6);
+  margin-top: calc(var(--u) * 5);
+  font-size: calc(var(--u) * 11);
+}
+.quiz-load-line .ql-label { color: rgba(244, 239, 227, .42); letter-spacing: .14em; }
+.quiz-load-line b { font-weight: 600; padding: 1px calc(var(--u) * 5); border-radius: calc(var(--u) * 4); }
+.quiz-load-line b.good { color: #b7ff6a; border: 1px solid rgba(183, 255, 106, .38); background: rgba(183, 255, 106, .08); }
+.quiz-load-line b.bad { color: #ff8b7a; border: 1px solid rgba(255, 90, 77, .45); background: rgba(255, 90, 77, .1); }

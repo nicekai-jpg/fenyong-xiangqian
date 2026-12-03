@@ -597,7 +597,12 @@ const checks = [
     }
     // 直接冲线 → 出师面板
     await page.eval(`(() => { const g = window.__dsh.game; g.player.x = g.world.finishX + 5; window.__dsh.simStep(1); return true; })()`);
-    await page.wait(700);
+    // 教程最后一段可能还挂着一道拷问（人在冲线点，答案一交世界就结束）：先答掉再看出师
+    for (let k = 0; k < 3 && (await page.json(stateExpr)).scene === 'quiz'; k++) {
+      await page.eval('window.__dsh.handlers.onQuizAnswer("no")');
+      await page.wait(500);
+    }
+    await page.wait(500);
     const done = await page.eval('!!document.querySelector(".tutorial-done")');
     record('  完成教程出现「出师了」面板', done === true);
     await page.screenshot(`${OUT}/tutorial-done.png`);

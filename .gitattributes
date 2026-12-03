@@ -1,0 +1,3 @@
+# 截图和打包产物是二进制，别让 git 去做行尾转换/文本 diff
+*.png binary
+*.zip binary

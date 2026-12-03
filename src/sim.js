@@ -35,7 +35,7 @@ const TUNING = {
   /* —— 玩家手感 —— */
   cruiseLambda: 3.2,        // 低于巡航速度时向 CRUISE_MAX 收敛的阻尼
   sprayFuelMul: 1.0,        // 喷射耗油倍率（3D 吃食更密、喷射更持久，需要收紧经济）
-  sprayTopEff: 0.34,        // 喷射目标速度 = 巡航 + (SPRAY_MAX-巡航) × 该值（推重比决定顶速）
+  sprayTopEff: 0.34,        // 喷射目标速度 = 本泳姿巡航 + (SPRAY_MAX-本泳姿巡航) × 该值（推重比决定顶速）
   sprayTopBulk: 0.10,       // 体型对喷射目标速度的加成（吃饱了喷得更快）
   sprayOverDrag: 28.0,       // 超过喷射目标速度后的回落阻尼（保留一点爆发超额）
   bulkThrustScale: 0.40,    // 体型对喷射加速度的加成倍率（config 的 BULK_THRUST 偏猛）
@@ -141,7 +141,7 @@ export function createWorld(level) {
   const world = {
     level,
     length: level.length,
-    finishX: level.length - 260,
+    finishX: Math.max(1000, level.length - 260),
     surfaceY: level.surfaceY ?? TUNNEL.SURFACE,
     sprint: !!level.sprint,
     sprintTime: level.sprintTime ?? 60,
@@ -160,6 +160,20 @@ export function createWorld(level) {
   };
 
   const midY = (bounds.top + bounds.bottom) / 2;
+
+  // 会暂停的拷问：每道题一个坑位（进度比例），答掉标 done，冲过标 missed。
+  // 存在 world 上而不是按 quizAsked 顺序推进：关掉重开、冲刺高速跨段都不会错位。
+  // 冲刺一局 60 秒，前 40 秒随手就能冲到 40% 开外：坑位压到中后段，别让窗口白白跨过去
+  const qo = world.sprint ? { n: QUIZ_PER_SPRINT, from: 0.1, to: 0.62, tutorial: false }
+    : world.tutorial ? { n: QUIZ_PER_TUTORIAL, from: 0.86, to: 0.86, tutorial: true }
+      : { n: QUIZ_PER_LEVEL, from: 0.2, to: 0.86, tutorial: false };
+  // 比例与状态分开放：一个存「第几道在全程的百分之几」，一个存 pending/done/missed
+  world.quizSlotRatio = Array.from({ length: qo.n }, (_, i) => qo.tutorial
+    ? qo.from
+    : qo.from + ((i + 0.5) / qo.n) * (qo.to - qo.from));
+  world.quizSlotState = world.quizSlotRatio.map(() => 'pending');
+  if (world.quizAsked === undefined) world.quizAsked = 0;
+  if (world.quizEnterAsked === undefined) world.quizEnterAsked = 0;
 
   world.player = {
     x: PHYS.PLAYER_X0,
@@ -479,11 +493,34 @@ export const UPGRADES = [
   { id: 'lungs',  name: '铁肺',   icon: '🫁', max: 2, desc: '氧气上限 +25、回氧 +30% / 级' },
   { id: 'magnet', name: '磁铁鼻', icon: '🧲', max: 1, desc: '附近食物自动被吸过来' },
   { id: 'armor',  name: '防溅皮', icon: '🛡', max: 2, desc: '受击伤害 -30% / 级' },
+  // 这两张不吃三选一，只能靠拷问答出来（见 quiz.js 的 BOONS / HEXES）
+  { id: 'paper',  name: '纸多名堂', icon: '🧻', max: 2, desc: '擦屁股没含糊：喷射耗粪 -20% / 次', quiz: true },
+  { id: 'stuffed', name: '塞满了',  icon: '💩', max: 1, desc: '自产自销：巡航速度 +10%', quiz: true },
 ];
 const UPGRADE_MAP = Object.fromEntries(UPGRADES.map((u) => [u.id, u]));
 
 function upCount(game, id) {
   return (game.upgrades && game.upgrades[id]) || 0;
+}
+
+/** 拷问换来的霉头（本局有效）：walk 背对走 / blurry 糊眼漏氧 / clumsy 湿手打滑 */
+const HEXES = {
+  walk:   { name: '跟倒着走路一样', icon: '🚶', desc: '喷射推力 -15%' },
+  blurry: { name: '糊眼',           icon: '💦', desc: '氧气消耗 +25%、回氧 -20%' },
+  clumsy: { name: '湿手打滑',       icon: '🫠', desc: '上下方向速度 -20%' },
+};
+function hexOn(game, id) {
+  return !!(game && game.hexes && game.hexes[id]);
+}
+
+/** HUD / 结算用：这一局身上挂着的加成和霉头 */
+export function quizLoadout(game) {
+  const out = { boons: [], hexes: [] };
+  for (const u of UPGRADES) {
+    if (u.quiz && upCount(game, u.id) > 0) out.boons.push({ id: u.id, name: u.name, icon: u.icon, level: upCount(game, u.id) });
+  }
+  for (const id of Object.keys(HEXES)) if (hexOn(game, id)) out.hexes.push({ id, ...HEXES[id] });
+  return out;
 }
 
 /** 随机抽 3 个还没满级的词条 */
@@ -524,8 +561,13 @@ export const QUIZ_PER_SPRINT = 2;
 /** 教学关要一步步带人学操作，只在快冲线时问一次当彩蛋 */
 export const QUIZ_PER_TUTORIAL = 1;
 
-/** 每个进度点 [起始, 结束] 外扩多少比例触发（避免正好卡在点上） */
-const QUIZ_BAND = 0.02;
+/** 每个进度点触发窗口有多宽（占全程比例）：冲刺一帧就能冲过去，窗口要够宽 */
+const QUIZ_BAND = 0.035;
+
+/** 途中拷问：按住喷射累计这么久（秒），水里伸出一张嘴边游边问 */
+export const QUIZ_ENTER_HOLD = 2.2;
+/** 途中拷问的答题时限（秒，按游戏时间；答题期间游戏不暂停） */
+export const QUIZ_ENTER_TIME = 7;
 
 /** 本关的拷问配额（冲刺少一道，教程只问一次） */
 export function quizQuota(game) {
@@ -536,28 +578,73 @@ export function quizQuota(game) {
   return QUIZ_PER_LEVEL;
 }
 
-/** 本局还没问过的进度点（0 起） */
-function quizNextIndex(game) {
-  const w = game.world;
-  if (!w) return -1;
-  if (!Number.isInteger(w.quizAsked)) w.quizAsked = 0;
-  // 教程和冲刺只有一个触发位置：问过就完事，否则会「触发点一直成立 → 连着弹」
-  if (w.tutorial || w.sprint) return w.quizAsked < quizQuota(game) ? 0 : -1;
-  const quota = quizQuota(game);
-  return w.quizAsked < quota ? w.quizAsked : -1;
+/** 本局总共会冒出几张嘴：进度点那几张（会暂停）+ 途中杜甫那几张（不暂停） */
+export function quizTotal(game) {
+  const w = game?.world;
+  if (!w || w.tutorial) return quizQuota(game);   // 教程关不插嘴，别打乱教学节奏
+  return quizQuota(game) + quizEnterQuota(game);
 }
 
-/** 进度是否已进入第 i 个拷问点 */
-export function quizReached(game, i) {
-  const w = game.world;
-  if (!w || !(w.finishX > 0)) return false;
-  const quota = quizQuota(game);
+/** 途中拷问配额：关卡越长越容易撞上（每 ~18% 进度拿一张，最多 3 张） */
+export function quizEnterQuota(game) {
+  const w = game?.world;
+  if (!w || w.tutorial) return 0;
+  const byLength = Math.floor((w.finishX || 26000) / 5000);
+  if (w.sprint) return Math.min(2, byLength);
+  return Math.min(3, byLength);
+}
+
+/** 会暂停的拷问：每道题一个坑位，状态 pending / done / missed */
+function quizSlots(game) {
+  const w = game?.world;
+  return (w && Array.isArray(w.quizSlotState)) ? w.quizSlotState : [];
+}
+
+/** 第 i 道拷问在全程的百分之几 */
+function quizSlotRatio(game, i) {
+  const w = game?.world;
   // 教程关有一步步的引导要跟，前面插嘴会打乱节奏：只在最后一段（冲线前）问
-  const at = w.tutorial
-    ? w.finishX * 0.86
-    : ((i + 0.5) / quota) * w.finishX;
-  const band = w.finishX * QUIZ_BAND;
-  return w.player.x >= at - band;
+  if (w && w.tutorial) return 0.86;
+  const r = w && w.quizSlotRatio ? w.quizSlotRatio[i] : undefined;
+  return r ?? (i + 0.5) / quizQuota(game);
+}
+
+/** 头一道还没处理的拷问坑位；没有则 -1 */
+function quizNextIndex(game) {
+  const w = game?.world;
+  if (!w) return -1;
+  if (!Number.isInteger(w.quizAsked)) w.quizAsked = 0;
+  return quizSlots(game).indexOf('pending');
+}
+
+/** 进度是否已进入第 i 个拷问点（教程允许整段提前，别让它一帧被冲过去） */
+export function quizReached(game, i) {
+  const w = game?.world;
+  if (!w || !(w.finishX > 0)) return false;
+  if (w.tutorial) return w.player.x >= quizSlotRatio(game, i) * w.finishX;
+  return w.player.x >= quizSlotRatio(game, i) * w.finishX - w.finishX * QUIZ_BAND;
+}
+
+/** 坑位自己的窗口已经过去了（问到了没轮到它） */
+function quizSlotPassed(game, i) {
+  const w = game.world;
+  return w.player.x >= quizSlotRatio(game, i) * w.finishX + w.finishX * QUIZ_BAND;
+}
+
+/**
+ * 坑位结算（每帧、判位之前跑一次）：
+ *   排在「上一个被抛出的坑位」前面的 pending：已经甩在身后 → missed，不回头补问；
+ *   排在后面的 pending：留着，等它自己的窗口到了再问。
+ */
+function settleQuizSlots(game) {
+  const w = game.world;
+  if (!w || game.flags.quiz !== false || game.dead || w.tutorial) return;
+  const slots = quizSlots(game);
+  let called = slots.lastIndexOf('called');
+  for (let i = 0; i < slots.length; i++) {
+    if (called >= 0 && i > called) break;
+    if (slots[i] === 'pending' && quizSlotPassed(game, i)) slots[i] = 'missed';
+  }
 }
 
 /** 由 main.js 调：当前该问的是第几个拷问点，没有则 -1 */
@@ -577,7 +664,10 @@ export function applyQuizChoice(game, question, choice, opts) {
   const w = game.world;
   if (!w || !question) return null;
   const p = w.player;
-  const res = choice === 'yes' ? question.yes : question.no;
+  // 途中题没写到某一边的结果时，走「不认」那一档兜底：保证每条路都有结果
+  const res = (question.yes || question.no)
+    ? (choice === 'yes' ? question.yes : question.no)
+    : (question.res?.[choice] || question.res?.no || question.res?.yes || null);
   if (!res) return null;
 
   const gains = { fuel: 0, hp: 0, filth: 0, score: 0 };
@@ -601,6 +691,22 @@ export function applyQuizChoice(game, question, choice, opts) {
 
   gains.filth = res.filth || 0;
 
+  // 拷问换来的「词条」：题目结果里带 boon / hex 的，答了就挂上本局不撤
+  // （三选一抽不到的加成、也躲不掉的霉头，全在题库里写）
+  if (res.boon) {
+    const max = (UPGRADE_MAP[res.boon] && UPGRADE_MAP[res.boon].max) || 1;
+    game.upgrades = game.upgrades || {};
+    game.upgrades[res.boon] = Math.min(max, (game.upgrades[res.boon] || 0) + 1);
+    gains.boon = res.boon;
+    gains.boonName = UPGRADE_MAP[res.boon] ? UPGRADE_MAP[res.boon].name : res.boon;
+  }
+  if (res.hex) {
+    game.hexes = game.hexes || {};
+    game.hexes[res.hex] = 1;
+    gains.hex = res.hex;
+    gains.hexName = HEXES[res.hex] ? HEXES[res.hex].name : res.hex;
+  }
+
   // 拷问记账：答了几道、认了几次、赖了几次、净赚/净亏多少（结算页要用）
   if (!game.stats.quiz) game.stats.quiz = { asked: 0, yes: 0, no: 0, net: 0, worst: null };
   const qs = game.stats.quiz;
@@ -616,6 +722,12 @@ export function applyQuizChoice(game, question, choice, opts) {
   // 免得一关「问 3 道」变成「问 6 道」
   if (!opts?.silent) {
     w.quizAsked = (w.quizAsked || 0) + 1;
+    // 途中题（enter）改的是自己的账，不动进度坑位；会暂停的那几道答掉就把 called 标成 done
+    if (question.pool !== 'enter') {
+      const slots = quizSlots(game);
+      const k = slots.indexOf('called');
+      if (k >= 0) slots[k] = 'done';
+    }
     const bonus = 120;
     game.score += bonus;
     gains.score = bonus;
@@ -688,8 +800,13 @@ export function updateSim(game, input, dt) {
   // 下水道拷问：所有模式都会问（战役 / 冲刺 / 教程），到一个进度点就挂起，
   // main.js 看到 flags.quiz 就跳 quiz 场景。冲刺模式配额少一道。
   if (!game.noQuiz && !w.finished && !game.dead && !game.flags.quiz) {
+    // 1) 先把「已经甩在身后的坑位」结算掉（只针对更早的、还没被抛出的那些）
+    settleQuizSlots(game);
+    // 2) 再问下一个还没处理的坑位
     const qi = quizNextIndex(game);
     if (qi >= 0 && quizReached(game, qi)) {
+      // 先占坑再抛标志：main.js 可能不立刻答（切场景/脚本没接），别每帧重复抛
+      quizSlots(game)[qi] = 'called';
       game.flags.quiz = qi;
       game.events.push({ type: 'quizCall', index: qi, x: w.player.x, y: w.player.y, z: w.player.z });
     }
@@ -714,6 +831,33 @@ function updatePlayer(game, input, dt) {
   p.stun = Math.max(0, (p.stun ?? 0) - dt);
   p.bulk = Math.max(0, p.bulk - TUNING.bulkDecay * dt); // 消化：体型会缓慢消退
   p.r = PHYS.PLAYER_R * (1 + PHYS.BULK_RADIUS * p.bulk);
+
+  // —— 途中拷问：边游边被问，游戏不暂停，倒计时照走 ——
+  // 触发时机不看进度点（那是会暂停的拷问），只认「你正死死按住喷射」：
+  // 按住越久，水里那张越忍不住开嘴。键盘玩家和鼠标玩家都吃得到。
+  p.enterHold = p.spraying ? (p.enterHold ?? 0) + dt : 0;
+  const qe = game._quizEnter;
+  if (qe && qe.live) {
+    qe.t -= dt;
+    if (qe.t <= 0) {
+      // 游得太投入、没顾上答：算你没交代，不罚不奖，嘴自己闭上
+      qe.live = false;
+      qe.t = 0;
+      w.quizExpired = (w.quizExpired ?? 0) + 1;
+      game.events.push({ type: 'quizTimeout', id: qe.id });
+    }
+  } else if (qe) {
+    game._quizEnter = null;
+  }
+  const enterReady = !game.noQuiz && !game._quizEnter && !w.finished && !game.dead && !game.flags.quiz
+    && (!game.scene || game.scene === 'play')   // 暂停/结算/会暂停的拷问里别开新窗
+    && (w.quizEnterAsked ?? 0) < quizEnterQuota(game);
+  if (enterReady && p.enterHold >= QUIZ_ENTER_HOLD) {
+    p.enterHold = 0;                     // 用掉了这次憋气，接着按住要重新攒
+    w.quizEnterAsked = (w.quizEnterAsked ?? 0) + 1;
+    game._quizEnter = { live: true, t: QUIZ_ENTER_TIME, id: `${w.quizEnterAsked}-${Math.round(p.x)}` };
+    game.events.push({ type: 'quizEnterCall', index: w.quizEnterAsked - 1, x: p.x, y: p.y, z: p.z });
+  }
 
   // —— 氧气 / 换气：贴着水面才能换气，潜太深会耗氧 ——
   if (p.poopT > 0) {
@@ -752,7 +896,7 @@ function updatePlayer(game, input, dt) {
   const wasLow = p.oxygenLow;
   const o2Max = TUNNEL.OXYGEN_MAX + 25 * upCount(game, 'lungs');
   if (nearSurface) {
-    p.oxygen = Math.min(o2Max, p.oxygen + TUNNEL.OXYGEN_REFILL * (1 + 0.3 * upCount(game, 'lungs')) * dt);
+    p.oxygen = Math.min(o2Max, p.oxygen + TUNNEL.OXYGEN_REFILL * (1 + 0.3 * upCount(game, 'lungs')) * (hexOn(game, 'blurry') ? 0.8 : 1) * dt);
     p.breathe = true;
     p.breathT += dt;
     if (p.breathT >= 1.7) {
@@ -762,7 +906,8 @@ function updatePlayer(game, input, dt) {
   } else {
     p.breathe = false;
     p.breathT = 0;
-    p.oxygen = Math.max(0, p.oxygen - TUNNEL.OXYGEN_DRAIN * dt);
+    // 拷问换来的「糊眼」：眼睛被蒙着，越潜越慌，氧气漏得快
+    p.oxygen = Math.max(0, p.oxygen - TUNNEL.OXYGEN_DRAIN * (hexOn(game, 'blurry') ? 1.25 : 1) * dt);
   }
   if (p.oxygen > o2Max) p.oxygen = o2Max;
   p.oxygenLow = p.oxygen < 25;
@@ -793,11 +938,13 @@ function updatePlayer(game, input, dt) {
   const iy = clamp((input.axisY ?? 0) * control, -1, 1);
 
   const sk = STROKE_MUL[game.settings?.stroke] || STROKE_MUL.free;
-  const cruiseBase = PHYS.CRUISE_MAX * sk.cruise * (1 + 0.08 * upCount(game, 'glide'));
+  // 拷问换来的「塞满了」：一路自产自销，巡航更快
+  const cruiseBase = PHYS.CRUISE_MAX * sk.cruise * (1 + 0.08 * upCount(game, 'glide')) * (1 + 0.10 * upCount(game, 'stuffed'));
 
   // —— 1) 左右（z）/ 上下（y）：速度目标 + 阻尼，跟手 ——
   const latMax = PHYS.LAT_MAX * sk.lat * (1 - PHYS.BULK_LAT * bulk);
-  const vertMax = PHYS.VERT_MAX * sk.vert * (1 - PHYS.BULK_VERT * bulk);
+  // 拷问换来的「湿手打滑」：上下方向更钝
+  const vertMax = PHYS.VERT_MAX * sk.vert * (1 - PHYS.BULK_VERT * bulk) * (hexOn(game, 'clumsy') ? 0.8 : 1);
   p.vz = damp(p.vz, ix * latMax, PHYS.LAT_LAMBDA, dt);
   p.vy = damp(p.vy, iy * vertMax, PHYS.VERT_LAMBDA, dt);
 
@@ -817,12 +964,14 @@ function updatePlayer(game, input, dt) {
     }
     const burst = p.sprayBurstT > 0 ? TUNING.sprayBurstThrust : 1;
     p.sprayBurstT = Math.max(0, (p.sprayBurstT ?? 0) - dt);
-    p.vx += PHYS.SPRAY_ACC3 * (1 + 0.18 * upCount(game, 'jet')) * (1 + PHYS.BULK_THRUST * bulk * TUNING.bulkThrustScale) * od * burst * dt;
+    p.vx += PHYS.SPRAY_ACC3 * (1 + 0.18 * upCount(game, 'jet')) * (hexOn(game, 'walk') ? 0.85 : 1) * (1 + PHYS.BULK_THRUST * bulk * TUNING.bulkThrustScale) * od * burst * dt;
     // 喷射顶速由“推重比”决定：持续喷射会稳定在 sprayTarget 附近，
     // 而不是一路顶到 SPRAY_MAX（否则 3D 关卡 20 秒就冲完了）。
     // 体型越大 / 超载时目标更高，短时间仍能摸到 SPRAY_MAX 的爆发感。
+    // 基数用「本泳姿的巡航」而不是基准巡航：否则蛙泳/狗刨巡航慢，一喷反而比自由泳还快，
+    // 几种泳姿的手感就被抹平了（差异只剩让分那一小段）。
     const sprayTarget = cruiseBase
-      + (PHYS.SPRAY_MAX - PHYS.CRUISE_MAX) * sk.spray
+      + (PHYS.SPRAY_MAX - cruiseBase) * sk.spray
         * (TUNING.sprayTopEff + TUNING.sprayTopBulk * bulk)
         * (p.overdrive > 0 ? 1.18 : 1);
     if (p.vx > sprayTarget) {
@@ -830,7 +979,9 @@ function updatePlayer(game, input, dt) {
     }
     const sprayMax = PHYS.SPRAY_MAX * (1 + TUNING.sprayMaxBulk * bulk) * od;
     p.vx = Math.min(p.vx, sprayMax);
-    p.fuel = Math.max(0, p.fuel - PHYS.SPRAY_FUEL * TUNING.sprayFuelMul * Math.max(0.35, 1 - 0.25 * upCount(game, 'tank')) * dt);
+    // 拷问换来的「纸多名堂」：擦得干净的人，喷起来也省
+    const paperSave = Math.max(0.5, 1 - 0.2 * upCount(game, 'paper'));
+    p.fuel = Math.max(0, p.fuel - PHYS.SPRAY_FUEL * TUNING.sprayFuelMul * Math.max(0.35, 1 - 0.25 * upCount(game, 'tank')) * paperSave * dt);
     // 喷射升数统计归模拟层（纯 sim 运行也有数据）
     game.stats.sprayLiters = (game.stats.sprayLiters ?? 0) + TUNING.literRate * dt;
 

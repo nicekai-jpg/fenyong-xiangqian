@@ -353,13 +353,16 @@ function saveUsed(set) {
  * 抽一道没出现过的题。全部出过则清空重来。
  * 返回题目对象；题库为空返回 null。
  */
-export function rollQuiz() {
-  if (QUIZ.length === 0) return null;
+/** 主池：会暂停的那种拷问（进度点触发）；opts.pool === 'enter' 抽途中的题库 */
+export function rollQuiz(opts) {
+  const src = opts?.pool === 'enter' ? ENTER_QUIZ : QUIZ;
+  if (src.length === 0) return null;
   const used = loadUsed();
-  let pool = QUIZ.filter((q) => !used.has(q.id));
+  let pool = src.filter((q) => !used.has(q.id));
   if (pool.length === 0) {
-    used.clear();
-    pool = QUIZ.slice();
+    // 这个池子抽空了就洗自己那一池，别把会暂停的题混进途中的嘴
+    for (const q of src) used.delete(q.id);
+    pool = src.slice();
   }
   const pick = pool[(Math.random() * pool.length) | 0];
   used.add(pick.id);
@@ -371,3 +374,191 @@ export function rollQuiz() {
 export function resetQuizHistory() {
   saveUsed(new Set());
 }
+
+/** 判分口径跟主池的动作题保持一致（题库一致性测试会逐条卡） */
+const tone = (r) => ({ ...r, text: r.text ? `${r.text}。` : '，' });
+
+/* ----------------------------------------------------------------------------
+ * 拷问进化：答得好换一张「加成」，答得不好换一个「霉头」，本局不撤。
+ * 三选一里抽不到这三张，也从来没人在词条里见过它们——它们只在拷问里来。
+ * 加成 id 必须是 sim.js UPGRADES 里的 quiz 词条；霉头 id 必须在那边的 HEXES 里。
+ * -------------------------------------------------------------------------- */
+export const BOONS = {
+  paper: { key: 'paper', name: '纸多名堂', icon: '🧻', desc: '擦屁股没含糊：喷射耗粪 -20%' },
+  stuffed: { key: 'stuffed', name: '塞满了', icon: '💩', desc: '自产自销：巡航速度 +10%' },
+};
+export const HEXES = {
+  walk: { key: 'walk', name: '跟倒着走路一样', icon: '🚶', desc: '喷射推力 -15%' },
+  blurry: { key: 'blurry', name: '糊眼', icon: '💦', desc: '氧气消耗 +25%、回氧 -20%' },
+  clumsy: { key: 'clumsy', name: '湿手打滑', icon: '🫠', desc: '上下方向速度 -20%' },
+};
+
+
+/* ----------------------------------------------------------------------------
+ * 途中拷问：水里那张嘴，游戏不暂停，答不答它自己会沉回去（7 秒）。
+ * 结构比主池宽松：两到三个走向（不等同「承认/不认」），必带一句它自己的反应。
+ * side: yes / no / sneaky / slow / 只是档位名
+ * 结果仍走 applyQuizChoice 的 fuel/hp/filth/splash 四个字段，不引新状态。
+ * -------------------------------------------------------------------------- */
+const R = (fuel, hp, filth, splash, text) => ({ fuel, hp, filth, splash: !!splash, text });
+
+export const ENTER_QUIZ = [
+  {
+    id: 'ent-wipe-last',
+    q: '刚才擦屁股最后一下，你是用手还是用裤子蹭的？',
+    hot: '用手还是用裤子蹭的',
+    choices: [
+      { side: 'yes', label: '手' },
+      { side: 'sneaky', label: '裤子背面蹭两下' },
+      { side: 'no', label: '我从来擦' },
+    ],
+    res: {
+      yes: R(16, 0, 0, false, '手洗了没有？它没问，它只递给你一截粪能'),
+      sneaky: R(24, -4, 12, false, '它说那裤子现在还能穿吗，你自己摸摸'),
+      no: R(-20, -6, 26, true, '它笑得整条水道都在抖，糊了你一脸'),
+    },
+    tag: '擦屁股最后一下',
+  },
+  {
+    id: 'ent-toilet-paper',
+    q: '上厕所没纸那次，你最后是怎么解决的？',
+    hot: '没纸那次',
+    choices: [
+      { side: 'slow', label: '等隔壁递纸' },
+      { side: 'sneaky', label: '翻垃圾桶找个干净的角' },
+      { side: 'yes', label: '就那么站起来了' },
+    ],
+    res: {
+      slow: R(12, 0, 0, false, '它说你有耐心，然后从自己身上撕了一块给你'),
+      sneaky: R(20, -4, 10, false, '那角干不干净你心里有数'),
+      yes: R(-18, -4, 30, true, '这条水流见过太多你这种人'),
+    },
+    tag: '没纸怎么办',
+  },
+  {
+    id: 'ent-bidet-temp',
+    q: '冲屁屁那个喷头，你调到几档？',
+    hot: '调到几档',
+    choices: [
+      { side: 'slow', label: '一档，慢慢来' },
+      { side: 'yes', label: '最大档，冲得站不稳' },
+      { side: 'no', label: '不用，太干净了我不习惯' },
+    ],
+    res: {
+      slow: R(14, 2, 0, false, '讲究。它给你让了点粪能'),
+      yes: R(28, -8, 8, true, '冲到墙上去了吧'),
+      no: R(-12, 0, 16, false, '它说那算你还有良心'),
+    },
+    tag: '冲屁屁档位',
+  },
+  {
+    id: 'ent-bottle-ban',
+    q: '通缉令上那个「当街拉屎」的你，是骑着喷气管跑的还是蹲着不动的？',
+    hot: '骑着喷气管跑',
+    choices: [
+      { side: 'yes', label: '骑着跑，还回头看了一眼' },
+      { side: 'no', label: '蹲着不动，等它自己滑' },
+      { side: 'sneaky', label: '蹲着，但把裤子提了一半跑' },
+    ],
+    res: {
+      yes: R(22, 0, 12, true, '你被拍下来了，谢谢你'),
+      no: R(10, 0, 0, false, '稳。它认了'),
+      sneaky: R(26, -6, 20, true, '裤脚那一截现在全是'),
+    },
+  },
+  {
+    id: 'ent-shower-wet',
+    q: '洗澡的时候，那坨东西掉在瓷砖上，你冲了多久才冲下去？',
+    hot: '冲了多久才冲下去',
+    choices: [
+      { side: 'slow', label: '冲十分钟，冲到自己身上也是水' },
+      { side: 'sneaky', label: '拿脚趾去推' },
+      { side: 'no', label: '没冲，让热水泡着' },
+    ],
+    res: {
+      slow: R(6, 4, 0, false, '它说你是它见过最执着的'),
+      sneaky: R(18, -4, 8, false, '脚趾现在什么味？'),
+      no: R(-16, 0, 22, true, '泡着的那个晚上，你都在屋里闻它'),
+    },
+  },
+  {
+    id: 'ent-paper-enough',
+    q: '蹲那儿擦屁股，纸永远比你以为的少。你是按几下？',
+    hot: '纸永远比你以为的少',
+    choices: [
+      { side: 'fold', label: '对折再擦一遍' },
+      { side: 'sneaky', label: '用手指,然后往墙上蹭' },
+      { side: 'yes', label: '不够就站起来走' },
+    ],
+    res: {
+      fold: tone(R(18, 2, 0, false, '讲究。它把你用过的那张留着当样板')), boon: 'paper',
+      sneaky: tone(R(22, -6, 14, false, '墙上那道印子它认出来了')),
+      yes: tone(R(-16, -4, 26, true, '它把你叫住了，让你回去按一下')),
+    },
+    tag: '纸永远不够',
+  },
+];
+
+/** 题目实际有哪几条走向：主池那种是承认/不认（存成 yes/no 字段），新题是 res 表 */
+export function quizChoices(q) {
+  if (!q) return [];
+  if (Array.isArray(q.choices) && q.choices.length) return q.choices;
+  if (q.res) return Object.keys(q.res).map((side) => ({ side, label: q.res[side].label || side }));
+  return [{ side: 'yes', label: '我承认' }, { side: 'no', label: '我不认' }];
+}
+
+/** 按题目结构取一个走向的结果；老题库没有 res，只有 yes/no */
+export function enterResult(q, side) {
+  if (!q) return null;
+  if (q.res) return q.res[side] || q.res.yes || null;
+  return side === 'no' ? q.no : q.yes;
+}
+
+/* ----------------------------------------------------------------------------
+ * 拷问进化：主池里这两种题答完会挂上本局词条（加成或霉头），
+ * 结算页的「下水道审问报告」会多一行，看看你这一局身上挂了什么。
+ * -------------------------------------------------------------------------- */
+QUIZ.push(
+  {
+    id: 'evo-toilet-paper',
+    q: '厕所里只剩最后一截纸了。你留着擦屁股，还是先擦嘴？',
+    hot: '留着擦屁股',
+    choices: [
+      { side: 'yes', label: '擦屁股，嘴无所谓' },
+      { side: 'no', label: '擦嘴，屁股忍一忍' },
+    ],
+    res: {
+      yes: { fuel: 12, hp: 0, filth: 0, splash: false, text: '它看了看你，又看了看你的屁股，点头了。', boon: 'paper' },
+      no: { fuel: 0, hp: -4, filth: 0, splash: false, text: '它说那你就这样去见人。', hex: 'walk' },
+    },
+    tag: '拷问进化·厕所没纸',
+  },
+  {
+    id: 'evo-self-grown',
+    q: '下水道里不产纸，你自己拉的那一坨屎，能不能当纸用？',
+    hot: '算不算纸',
+    choices: [
+      { side: 'yes', label: '算，循环利用' },
+      { side: 'no', label: '不算，太硬了' },
+    ],
+    res: {
+      yes: { fuel: 20, hp: -2, filth: 10, splash: false, text: '它把它自己那份也给了你。', boon: 'stuffed' },
+      no: { fuel: 0, hp: 0, filth: 8, splash: false, text: '它把你的脸蒙上，说这样就看不见了。', hex: 'blurry' },
+    },
+    tag: '拷问进化·自产自销',
+  },
+  {
+    id: 'evo-wet-hands',
+    q: '擦完屁股的手还没干，你就去抓喷管了，是吧？',
+    hot: '还没干',
+    choices: [
+      { side: 'yes', label: '抓着就开始喷' },
+      { side: 'no', label: '先在自己身上蹭干' },
+    ],
+    res: {
+      yes: { fuel: 0, hp: 0, filth: 6, splash: false, text: '喷管在你手里打滑，上上下下都夹不住了。', hex: 'clumsy' },
+      no: { fuel: 8, hp: 2, filth: 0, splash: false, text: '它说你穿衣服的样子比裸着体面。', boon: 'paper' },
+    },
+    tag: '拷问进化·湿手',
+  },
+);

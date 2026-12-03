@@ -65,6 +65,16 @@ const UPGRADE_META = {
   lungs:  { name: '铁肺',   icon: '🫁' },
   magnet: { name: '磁铁鼻', icon: '🧲' },
   armor:  { name: '防溅皮', icon: '🛡' },
+  // 拷问换来的（三选一里抽不到）
+  paper:  { name: '纸多名堂', icon: '🧻', quiz: true },
+  stuffed: { name: '塞满了', icon: '💩', quiz: true },
+};
+
+/** 拷问换来的霉头（跟 quiz.js 的 HEXES 同名同 id） */
+const HEX_META = {
+  walk:   { name: '跟倒着走路一样', icon: '🚶' },
+  blurry: { name: '糊眼', icon: '💦' },
+  clumsy: { name: '湿手打滑', icon: '🫠' },
 };
 
 export function createUI(root, handlers = {}, opts = {}) {
@@ -96,6 +106,7 @@ export function createUI(root, handlers = {}, opts = {}) {
   /* ------------------------------ 清屏 ------------------------------ */
   function clear(nextMode) {
     screen.innerHTML = '';
+    enterQuizEl = null;          // 节点已随 innerHTML 一起没了，引用不能留
     screen.className = 'screen screen-' + nextMode;
     mode = nextMode;
     hud = null;
@@ -508,6 +519,7 @@ export function createUI(root, handlers = {}, opts = {}) {
           <div class="thin-bar bulk-bar"><i class="thin-fill bulk-fill"></i></div>
           <div class="bulk-note">吃得越多，喷得越猛，也越沉</div>
           <div class="upgrade-line mono"></div>
+          <div class="quiz-load-line mono"></div>
           <div class="hud-corner"></div>
         </section>
 
@@ -587,6 +599,7 @@ export function createUI(root, handlers = {}, opts = {}) {
       o2Num: screen.querySelector('.o2-num'),
       o2Row: screen.querySelector('.hud-oxygen'),
       upgradeLine: screen.querySelector('.upgrade-line'),
+      quizLoadLine: screen.querySelector('.quiz-load-line'),
       camLabel: screen.querySelector('.cam-mode'),
       bulkPanel: screen.querySelector('.hud-bulk'),
       bulkFill: screen.querySelector('.bulk-fill'),
@@ -685,6 +698,28 @@ export function createUI(root, handlers = {}, opts = {}) {
         }).filter(Boolean);
         h.upgradeLine.textContent = parts.length ? `词条 ${parts.join(' ')}` : '';
         c.upgrades = key;
+      }
+    }
+
+    /* ---- 拷问换来的币：加成和霉头都列出来，挂在体型面板下面 ---- */
+    if (h.quizLoadLine) {
+      const ups = game.upgrades || {};
+      const hexes = game.hexes || {};
+      const key = Object.keys(ups).filter((k) => ups[k] > 0 && UPGRADE_META[k]?.quiz).join(',')
+        + '|' + Object.keys(hexes).filter((k) => hexes[k] > 0).join(',');
+      if (key !== c.quizLoad) {
+        const bits = [];
+        for (const k of Object.keys(ups)) {
+          const meta = UPGRADE_META[k];
+          if (meta && meta.quiz && ups[k] > 0) bits.push(`<b class="good">${meta.icon}${esc(meta.name)}</b>`);
+        }
+        for (const k of Object.keys(hexes)) {
+          const meta = HEX_META[k];
+          if (meta && hexes[k] > 0) bits.push(`<b class="bad">${meta.icon}${esc(meta.name)}</b>`);
+        }
+        h.quizLoadLine.innerHTML = bits.length ? `<span class="ql-label">嘴给的</span>${bits.join('')}` : '';
+        h.quizLoadLine.classList.toggle('on', bits.length > 0);
+        c.quizLoad = key;
       }
     }
 
@@ -961,6 +996,7 @@ export function createUI(root, handlers = {}, opts = {}) {
               <div class="brief-desc">${esc(briefDesc)}</div>
               <div class="brief-bar"><i style="width:${briefPct}%"></i></div>
               <div class="brief-meta mono">本局喷射 ${formatNum(brief.liters ?? 0)} 升 · 完整度 ${briefPct}%</div>
+              ${loadLine(game)}
             </div>
           </div>
 
@@ -1198,6 +1234,22 @@ export function createUI(root, handlers = {}, opts = {}) {
    * QUIZ —— 下水道拷问（游到一半水里冒出一张嘴提问）
    * ======================================================================== */
   /** 当前这局的拷问配额：战役 3 / 冲刺 2 / 教程 1 */
+  /** 本局嘴上换到的加成 / 霉头，拼成结算页那一行（没有就空串） */
+  function loadLine(game) {
+    const ups = (game && game.upgrades) || {};
+    const hexes = (game && game.hexes) || {};
+    const parts = [];
+    for (const k of Object.keys(ups)) {
+      const m = UPGRADE_META[k];
+      if (m && m.quiz && ups[k] > 0) parts.push(`<span class="yes">${m.icon}${esc(m.name)}</span>`);
+    }
+    for (const k of Object.keys(hexes)) {
+      const m = HEX_META[k];
+      if (m && hexes[k] > 0) parts.push(`<span class="no">${m.icon}${esc(m.name)}</span>`);
+    }
+    return parts.length ? `<div class="brief-meta mono">嘴上换到的：${parts.join(' · ')}</div>` : '';
+  }
+
   function totalQuota(game) {
     const w = game?.world;
     if (!w) return 3;
@@ -1211,6 +1263,7 @@ export function createUI(root, handlers = {}, opts = {}) {
     // 层叠追问不占次数：它带着 parentId，计数保持第一层那档
     const asked = game?.world?.quizAsked ?? 0;
     const seen = q?.parentId ? Math.max(1, asked) : asked + 1;
+    // 进度只算会暂停的拷问（答过几道 / 一共几道），跟结算页的口径一致
     const total = totalQuota(game);
     const hot = q?.hot ? String(q.q).replace(q.hot, `<em class="quiz-hot">${esc(q.hot)}</em>`) : esc(q?.q || '');
     screen.innerHTML = `
@@ -1249,6 +1302,67 @@ export function createUI(root, handlers = {}, opts = {}) {
    *   hold  按住不放，撑满时间（一松手就回退）
    *   drag  拖着那坨东西，拖到指定的坑里
    */
+  /* ---- 途中拷问：水底伸出的杜甫在跟你说话，你在游，它还在倒计时 ----
+   * 跟 showQuiz 的区别：不 clear()，画面和 HUD 照跑；选项读的是题目自带的 choices。
+   * 这个条子归 main.js 管（每帧 pushView 刷新倒计时，超时自己摘掉）。
+   */
+  let enterQuizEl = null;
+
+  function showQuizEnter(q, game, secs = 7, total = 0) {
+    if (!enterQuizEl) {
+      enterQuizEl = el('div', 'quiz-enter');
+      screen.appendChild(enterQuizEl);
+    }
+    const hot = q?.hot ? String(q.q).replace(q.hot, `<em class="quiz-hot">${esc(q.hot)}</em>`) : esc(q?.q || '');
+    const choices = Array.isArray(q?.choices) && q.choices.length ? q.choices : [
+      { side: 'yes', label: '我承认' },
+      { side: 'no', label: '我不认' },
+    ];
+    enterQuizEl.innerHTML = `
+      <div class="qe-mouth" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="qe-body">
+        <div class="qe-head mono">
+          <span class="qe-kicker">WATERLINE · 水里那张嘴${total ? ` · 这一关第 ${Math.min(total, (game?.world?.quizAsked ?? 0) + (game?.world?.quizEnterAsked ?? 0))}/${total} 张` : ''}</span>
+          <span class="qe-left"><b>${Math.ceil(secs)}</b>s 不答就当没这回事</span>
+        </div>
+        <div class="qe-q">${hot}</div>
+        <div class="qe-opts">
+          ${choices.map((c, i) => `<button class="qe-opt clickable" type="button" data-side="${esc(c.side)}">
+            <span class="qe-key mono">${i + 1}</span><span class="qe-label">${esc(c.label || '')}</span>
+          </button>`).join('')}
+        </div>
+        <div class="qe-bar"><i style="width:100%"></i></div>
+      </div>`;
+    enterQuizEl.querySelectorAll('.qe-opt').forEach((b) => {
+      b.addEventListener('click', () => call('onQuizEnterAnswer', b.dataset.side));
+    });
+    // 上一张还在做退出动画、或者同一个嘴被重复挂载：把旧的摘掉，别叠一张旧题在下面
+    // 只摘已经在退场的旧条子；还在显示的那条就是当前这条，绝不能删
+    for (const old of screen.querySelectorAll('.quiz-enter.out')) old.remove();
+    enterQuizEl.classList.remove('out');
+    return enterQuizEl;
+  }
+
+  /** 只更新倒计时和进度条；不重建 DOM（每帧调用） */
+  function updateQuizEnter(ratio, secs) {
+    if (!enterQuizEl) return;
+    const r = Math.max(0, Math.min(1, ratio));
+    const bar = enterQuizEl.querySelector('.qe-bar i');
+    if (bar) bar.style.width = (r * 100).toFixed(1) + '%';
+    const left = enterQuizEl.querySelector('.qe-left b');
+    if (left && secs != null) left.textContent = String(Math.ceil(secs));
+    enterQuizEl.classList.toggle('warn', r < 0.35);
+  }
+
+  /** 关掉答题条：答完（选了）或被时间收走，都走这里 */
+  function hideQuizEnter() {
+    if (!enterQuizEl) return;
+    const node = enterQuizEl;
+    enterQuizEl = null;
+    node.classList.add('out');
+    setTimeout(() => node.remove(), 320);
+  }
+
   function showQuizAction(q, game) {
     clear('quiz');
     root.classList.remove('is-playing');
@@ -2409,7 +2523,8 @@ export function createUI(root, handlers = {}, opts = {}) {
   return {
     showBoot, showTitle, showCustomize, showIntro, showPlay, showPause, showResults, showGameOver,
     showBossIntro, showBossDown, showVictory,
-    setTutorialStep, showTutorialDone, showUpgrade, showQuiz, showQuizAction, showSprintSelect, showSprintPlay, showSprintResults,
+    setTutorialStep, showTutorialDone, showUpgrade, showQuiz, showQuizAction,
+    showQuizEnter, updateQuizEnter, hideQuizEnter, showSprintSelect, showSprintPlay, showSprintResults,
     update, handleEvent, toast, setMuted, setHUDVisible,
     /** 演出编排实例（main 持有同一份；测试/调试用） */
     get attract() { return attract; },

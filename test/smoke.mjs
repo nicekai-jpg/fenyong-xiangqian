@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createWorld, updateSim, hurtPlayer, rollUpgradeChoices, pickUpgrade, UPGRADES } from '../src/sim.js';
 import * as S from '../src/sim.js';
 import { LEVELS, SPRINT_LEVELS } from '../src/levels.js';
-import { QUIZ, rollQuiz, resetQuizHistory } from '../src/quiz.js';
+import { QUIZ, rollQuiz, resetQuizHistory, quizChoices, ENTER_QUIZ, BOONS, HEXES, enterResult } from '../src/quiz.js';
 import { PHYS, TUNNEL } from '../src/config.js';
 import { createTitleAttract, ATTRACT_BEATS, LINES, TRAJECTORIES, FORMS } from '../src/titleAttract.js';
 
@@ -28,7 +28,8 @@ function makeGame(levelIndex, sprint = false) {
 const KNOWN_EVENTS = new Set(['eat', 'combo', 'spray', 'sprayStart', 'sprayEnd', 'hurt', 'death',
   'rivalSpray', 'rivalEat', 'rivalFinish', 'bossIntro', 'bossPhase', 'bossHit', 'bossDrop',
   'toiletJet', 'bossDown', 'finish', 'flavor', 'breath',
-  'upgrade', 'briefTear', 'briefLost', 'quizCall', 'quizResult']);
+  'upgrade', 'briefTear', 'briefLost', 'quizCall', 'quizResult',
+  'quizEnterCall', 'quizTimeout', 'quizMissed']);
 
 /** 3D 笨 bot：横向/纵向追最近的食物，粪能够就喷 */
 function botInput(game, spray = true) {
@@ -347,19 +348,117 @@ test('拷问：一关最多问 3 道，且会往前推进', () => {
   const { QUIZ_PER_LEVEL } = S;
   assert.strictEqual(QUIZ_PER_LEVEL, 3);
   const game = makeGame(0);
+  const w = game.world;
   let asked = 0;
-  for (let i = 0; i < 60 * 300; i++) {
-    if (game.dead || game.result) break;
-    game.world.player.hp = PHYS.HP_MAX;
-    updateSim(game, botInput(game, true), DT);
-    game.events.length = 0;
-    if (game.flags.quiz !== false) {
-      game.flags.quiz = false;
-      S.applyQuizChoice(game, { id: 't', yes: { fuel: 1 }, no: { fuel: -1 } }, 'yes');
-      asked++;
+  for (let guard = 0; guard < 400; guard++) {
+    // 稳稳踩到下一个坑位上再答，验证的是「推进」，不是人跑得够不够快
+    const pending = w.quizSlotState.indexOf('pending');
+    if (pending < 0) break;
+    w.player.x = w.quizSlotRatio[pending] * w.finishX + 10;
+    // 模拟层每帧自己往前推：踩到坑位那一帧就抛标志，压住速度免得冲出触发窗口
+    for (let k = 0; k < 8 && game.flags.quiz === false; k++) {
+      updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+      if (game.flags.quiz !== false) break;
+      w.player.x = w.quizSlotRatio[pending] * w.finishX + 10;
     }
+    game.events.length = 0;
+    if (game.flags.quiz === false) continue;
+    game.flags.quiz = false;
+    S.applyQuizChoice(game, { id: 't', yes: { fuel: 1 }, no: { fuel: -1 } }, 'yes');
+    asked++;
   }
   assert.strictEqual(asked, QUIZ_PER_LEVEL, `一关应问 ${QUIZ_PER_LEVEL} 道，实际 ${asked}`);
+  assert.ok(w.quizSlotState.every((x) => x === 'done'), `答完应全部标 done：${w.quizSlotState}`);
+  const after = S.nextQuizIndex(game);
+  assert.strictEqual(after, -1, '答完不该再有下一道');
+});
+
+test('拷问：一帧冲过坑位不会每帧重弹，也不会回头补问', () => {
+  const game = makeGame(0);
+  const w = game.world;
+  // 把玩家一帧挪到第三个坑位后面：前两道被冲过去（missed），第三道照问
+  w.player.x = w.quizSlotRatio[2] * w.finishX + w.finishX * 0.005;
+  updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+  const missed = game.events.filter((e) => e.type === 'quizMissed').length;
+  const calls = game.events.filter((e) => e.type === 'quizCall').length;
+  const flag = game.flags.quiz;
+  game.events.length = 0;
+  for (let i = 0; i < 5; i++) updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+  const again = game.events.filter((e) => e.type === 'quizCall').length;
+  assert.strictEqual(calls, 1, `只该弹第三道，实际 ${calls}`);
+  assert.strictEqual(again, 0, `坑位已占，标志没被消费也不该重复抛，实际再抛了 ${again} 次`);
+  assert.strictEqual(game.flags.quiz, flag, '重复帧里的标志要还是同一道');
+  // 被冲过的两道记成 missed，弹出来的那道记 called（main 答完才会变 done）
+  const st = w.quizSlotState.slice();
+  assert.strictEqual(st[0], 'missed', `第一道应算冲过去：${st}`);
+  assert.strictEqual(st[1], 'missed', `第二道应算冲过去：${st}`);
+  assert.strictEqual(st[2], 'called', `第三道应标成已抛出：${st}`);
+  // main 答掉之后：called → done，不再补问
+  game.flags.quiz = false;
+  S.applyQuizChoice(game, { id: 't', yes: { fuel: 1 }, no: { fuel: -1 } }, 'yes');
+  updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+  game.events.length = 0;
+  assert.deepStrictEqual(w.quizSlotState, ['missed', 'missed', 'done']);
+  assert.strictEqual(S.nextQuizIndex(game), -1);
+});
+
+test('拷问：答对挂加成、答错挂霉头，本局不撤', () => {
+  const game = makeGame(0);
+  const q = QUIZ.find((x) => x.id === 'evo-toilet-paper');
+  const g1 = S.applyQuizChoice(game, q, 'yes');
+  assert.strictEqual(g1.boon, 'paper', '承认这一边应该换到「纸多名堂」');
+  assert.strictEqual(game.upgrades.paper, 1, '词条没挂到玩家身上');
+  const g2 = S.applyQuizChoice(game, q, 'no');
+  assert.strictEqual(g2.hex, 'walk', '另一条走向应该挂霉头');
+  assert.strictEqual(game.hexes.walk, 1, '霉头没挂上');
+  const load = S.quizLoadout(game);
+  assert.ok(load.boons.some((b) => b.id === 'paper'), 'HUD 口径里应该有这张加成');
+  assert.ok(load.hexes.some((h) => h.id === 'walk'), 'HUD 口径里应该有这个霉头');
+});
+
+test('拷问：三张加成 / 三个霉头都由 sim 认账（id 对得上、效果真的生效）', () => {
+  const ids = new Set(S.UPGRADES.map((u) => u.id));
+  for (const b of Object.values(BOONS)) assert.ok(ids.has(b.key), `加成 ${b.key} 不在 sim 的词条表里`);
+  // 「塞满了」巡航更快
+  const slow = makeGame(0), fast = makeGame(0);
+  slow.settings = { stroke: 'free' }; fast.settings = { stroke: 'free' };
+  fast.upgrades = { stuffed: 1 };
+  for (let i = 0; i < 240; i++) { updateSim(slow, { axisX: 0, axisY: 0, spray: false }, DT); updateSim(fast, { axisX: 0, axisY: 0, spray: false }, DT); }
+  assert.ok(fast.world.player.vx > slow.world.player.vx * 1.05,
+    `「塞满了」应该更快：${fast.world.player.vx.toFixed(0)} vs ${slow.world.player.vx.toFixed(0)}`);
+  // 「湿手打滑」上下更钝
+  const a = makeGame(0), b = makeGame(0);
+  a.settings = { stroke: 'free' }; b.settings = { stroke: 'free' }; b.hexes = { clumsy: 1 };
+  let va = 0, vb = 0;
+  for (let i = 0; i < 120; i++) {
+    updateSim(a, { axisY: -1 }, DT); updateSim(b, { axisY: -1 }, DT);
+    va = Math.max(va, Math.abs(a.world.player.vy)); vb = Math.max(vb, Math.abs(b.world.player.vy));
+  }
+  assert.ok(vb < va * 0.9, `「湿手打滑」上下应该更钝：${vb.toFixed(0)} vs ${va.toFixed(0)}`);
+  // 「糊眼」氧气掉得更快
+  const c = makeGame(0), d = makeGame(0);
+  c.world.player.y = d.world.player.y = d.world.bounds.bottom - 20;
+  d.hexes = { blurry: 1 };
+  for (let i = 0; i < 120; i++) { updateSim(c, { axisY: 1 }, DT); updateSim(d, { axisY: 1 }, DT); }
+  assert.ok(d.world.player.oxygen < c.world.player.oxygen * 0.998,
+    `「糊眼」氧气应该掉更快：${d.world.player.oxygen.toFixed(1)} vs ${c.world.player.oxygen.toFixed(1)}`);
+  for (const h of Object.values(HEXES)) assert.ok(h.key && h.name && h.desc, `霉头 ${h.key} 缺名字或说明`);
+});
+
+test('拷问：途中题池也有自己的走向和结果（不会混进会暂停的池子）', () => {
+  assert.ok(ENTER_QUIZ.length >= 5, `途中题太少: ${ENTER_QUIZ.length}`);
+  for (const q of ENTER_QUIZ) {
+    const sides = quizChoices(q).map((c) => c.side);
+    assert.ok(sides.length >= 2, `${q.id} 至少要有两条走向`);
+    for (const side of sides) {
+      const r = enterResult(q, side);
+      assert.ok(r && typeof r.text === 'string', `${q.id}.${side} 缺结果`);
+      for (const k of ['fuel', 'hp', 'filth']) assert.ok(Number.isFinite(r[k] ?? 0), `${q.id}.${side}.${k} 非数字`);
+    }
+  }
+  // 本地记录里出现过的题型互不串池
+  const ids = new Set(QUIZ.map((q) => q.id));
+  for (const q of ENTER_QUIZ) assert.ok(!ids.has(q.id), `途中题 ${q.id} 同时出现在主池`);
 });
 
 test('拷问：奖励/惩罚双向都生效，且不会一击打死', () => {
@@ -404,7 +503,7 @@ test('拷问：题库每题都四类结果齐全，且承认/不认都有奖励�
     ids.add(q.id);
     assert.ok(q.q && q.q.length > 6, `题面太短: ${q.id}`);
     for (const side of ['yes', 'no']) {
-      const r = q[side];
+      const r = q[side] || (q.res && q.res[side]);
       assert.ok(r && typeof r.text === 'string', `${q.id}.${side} 缺 text`);
       for (const k of ['fuel', 'hp', 'filth']) assert.ok(Number.isFinite(r[k] ?? 0), `${q.id}.${side}.${k} 非数字`);
       // 总账：粪能 + 血 - 屎渍，>0 才算占到便宜
@@ -422,7 +521,7 @@ test('拷问：抽题会避开已出过的题', () => {
   resetQuizHistory();
   const seen = new Set();
   for (let i = 0; i < QUIZ.length; i++) {
-    const q = rollQuiz();
+    const q = rollQuiz({ pool: 'main' });
     assert.ok(q && !seen.has(q.id), `第 ${i + 1} 抽重复了: ${q?.id}`);
     seen.add(q.id);
   }
@@ -526,10 +625,17 @@ test('拷问：动作题数据完整（有 need/时间/配色，且两种结果�
 
 test('拷问：题库整体不能让玩家靠固定套路稳赢', () => {
   const net = (r) => (r.fuel ?? 0) + (r.hp ?? 0) - (r.filth ?? 0);
+  // 每道题拿出它的两条走向来比（老题是 yes/no，新题可能是别的走向名）
+  const sides = (q) => {
+    const list = quizChoices(q).map((c) => q[c.side] || (q.res && q.res[c.side])).filter(Boolean);
+    const half = Math.max(1, Math.ceil(list.length / 2));
+    return [list.slice(0, half), list.slice(half)];
+  };
   let yesGood = 0, yesBad = 0, noGood = 0, noBad = 0;
   for (const q of QUIZ) {
-    net(q.yes) > 0 ? yesGood++ : yesBad++;
-    net(q.no) > 0 ? noGood++ : noBad++;
+    const [first, rest] = sides(q);
+    first.some((r) => net(r) > 0) ? yesGood++ : yesBad++;
+    rest.some((r) => net(r) > 0) ? noGood++ : noBad++;
   }
   // 两边都要既有赚又有亏，且任何一种"永远选 X"都不能是压倒性优势
   assert.ok(yesGood > 0 && yesBad > 0, `承认不能永远占便宜: 赚${yesGood} 亏${yesBad}`);
@@ -712,7 +818,8 @@ test('不重样：台词一轮内不重复（抽完才洗牌）', () => {
 });
 
 test('不重样：新鲜度是会变的（黄绿新屎 ↔ 深褐老屎）', () => {
-  const shots = runShots(12);
+  // 抽 24 发再量跨度：抽 12 发时约有 0.4% 的概率整轮没抽到足够新的，会偶发假红（实测 12/3000）
+  const shots = runShots(24);
   const cols = shots.map((x) => x.color);
   assert.ok(Math.max(...cols) - Math.min(...cols) > 0.5, `新鲜度跨度=${Math.max(...cols) - Math.min(...cols)}`);
 });
@@ -726,6 +833,81 @@ test('不重样：3D 参数会随发数变化（lane/form/color/spin 都写进 c
   const c2 = { ...a.state.charge };
   assert.ok(c1.lane !== c2.lane || c1.form !== c2.form || c1.color !== c2.color, '上一发和这一发的 3D 参数不能完全一致');
   assert.ok(typeof c2.spin === 'boolean');
+});
+
+/* ------------------------------ 泳姿手感差异 ------------------------------ */
+// 五种泳姿必须真的游出手感差别：巡航、喷射顶速、横移、升降都不能被抹平。
+function strokeRun(stroke, seconds) {
+  const g = makeGame(0, false);
+  g.settings = { stroke };
+  const p = g.world.player;
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    if (p.fuel < 30) p.fuel = PHYS.FUEL_MAX;       // 只量运动，不量粪能经济
+    updateSim(g, { axisX: 0, axisY: 0, spray: false }, DT);
+    g.events.length = 0;
+  }
+  return p.vx;
+}
+function strokePeak(stroke, input, seconds = 4) {
+  const g = makeGame(0, false);
+  g.settings = { stroke };
+  const p = g.world.player;
+  let peak = { vx: 0, vz: 0, vy: 0 };
+  for (let i = 0; i < Math.round(seconds / DT); i++) {
+    if (p.fuel < 30) p.fuel = PHYS.FUEL_MAX;
+    updateSim(g, input, DT);
+    g.events.length = 0;
+    peak.vx = Math.max(peak.vx, p.vx);
+    peak.vz = Math.max(peak.vz, Math.abs(p.vz));
+    peak.vy = Math.max(peak.vy, Math.abs(p.vy));
+  }
+  return peak;
+}
+
+test('泳姿：巡航速度真的分档（仰泳最快、狗刨最慢，彼此拉开 ≥5%）', () => {
+  const v = {};
+  for (const s of ['free', 'breast', 'fly', 'back', 'dog']) v[s] = strokeRun(s, 4);
+  assert.ok(v.back > v.free, `仰泳应比自由泳快：back=${v.back.toFixed(0)} free=${v.free.toFixed(0)}`);
+  assert.ok(v.dog < v.free, `狗刨应比自由泳慢：dog=${v.dog.toFixed(0)} free=${v.free.toFixed(0)}`);
+  assert.ok(v.back / v.dog > 1.1, `最快/最慢差得不够多：${(v.back / v.dog).toFixed(2)}×`);
+});
+
+function strokeSprayMean(stroke) {
+  const g = makeGame(0, false);
+  g.settings = { stroke };
+  const p = g.world.player;
+  const tail = [];
+  const steps = Math.round(4 / DT);
+  for (let i = 0; i < steps; i++) {
+    if (p.fuel < 30) p.fuel = PHYS.FUEL_MAX;
+    updateSim(g, { spray: true }, DT);
+    g.events.length = 0;
+    if (i >= steps - Math.round(1 / DT)) tail.push(p.vx);
+  }
+  return tail.reduce((a, b) => a + b, 0) / tail.length;
+}
+
+test('泳姿：喷射顶速跟着巡航走（蝶泳最猛、狗刨不反超自由泳）', () => {
+  const v = {};
+  for (const s of ['free', 'breast', 'fly', 'back', 'dog']) v[s] = strokeSprayMean(s);
+  // 只卡排序：喷射顶速必须沿用巡航的让分（狗刨/蛙泳慢于自由泳，蝶泳最猛）。
+  // 不卡具体倍数——顶速公式以后改参数很正常，但差异不能又被抹平。
+  const rows = ['free', 'breast', 'fly', 'back', 'dog'].map((k) => k + '=' + v[k].toFixed(0)).join(' ');
+  if (!(v.fly > v.free)) throw new Error(`蝶泳喷射要最快：${rows}`);
+  if (!(v.free > v.dog)) throw new Error(`狗刨喷射不应追平自由泳：${rows}`);
+  if (!(v.free > v.breast)) throw new Error(`蛙泳喷射不应反超自由泳：${rows}`);
+});
+
+test('泳姿：横移/升降速度同样分档（蛙泳转向最灵、蝶泳最钝）', () => {
+  const lat = {}, vert = {};
+  for (const s of ['free', 'breast', 'fly', 'back', 'dog']) {
+    lat[s] = strokePeak(s, { axisX: 1 }, 3).vz;
+    vert[s] = strokePeak(s, { axisY: -1 }, 3).vy;
+  }
+  assert.ok(lat.breast > lat.free && lat.free > lat.fly,
+    `横移排序要 蛙泳>自由泳>蝶泳：${Object.entries(lat).map(([k, x]) => `${k}=${x.toFixed(0)}`).join(' ')}`);
+  assert.ok(vert.breast > vert.free && vert.free > vert.fly,
+    `升降排序要 蛙泳>自由泳>蝶泳：${Object.entries(vert).map(([k, x]) => `${k}=${x.toFixed(0)}`).join(' ')}`);
 });
 
 console.log(`\n${passed} 个用例通过${process.exitCode ? '（有失败）' : ''}`);
