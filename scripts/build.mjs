@@ -4,7 +4,7 @@
 //
 // 原理：模块语法只用了「单行 import {a,b} from './x.js'」和「export const/function」，
 // 所以用一个小打包器把它们包进 CommonJS 风格的小加载器，避免引入 esbuild 等构建依赖。
-import { readFileSync, writeFileSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync, statSync, readdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -233,17 +233,28 @@ const playerGuide = `《粪涌向前》DEEP SEA DELUGE —— 玩家说明
 祝吃得开心，喷得尽兴。
 `;
 
+// 更新说明：docs/RELEASE-NOTES-v*.md 里版本号最大的那份，打进分享包（ASCII 名，防乱码）
+let notesPath = null;
+try {
+  const notes = readdirSync(join(ROOT, 'docs')).filter((f) => /^RELEASE-NOTES-v[\d.]+/i.test(f) && f.endsWith('.md'));
+  notes.sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+  if (notes.length) notesPath = join(ROOT, 'docs', notes[0]);
+} catch { /* 没有 docs 目录就算了 */ }
+
 const single = html;
 writeFileSync(join(DIST, '粪涌向前.html'), single);
 writeFileSync(join(DIST, 'FenYongXiangQian.html'), single);
 writeFileSync(join(BUILD_DIR, 'FenYongXiangQian.html'), single);
 writeFileSync(join(BUILD_DIR, 'index.html'), sharePage); // Netlify Drop / GitHub Pages：落地页链接
 writeFileSync(join(BUILD_DIR, 'HOW-TO-PLAY.txt'), '\ufeff' + playerGuide, 'utf8');
+if (notesPath) writeFileSync(join(BUILD_DIR, 'RELEASE-NOTES.md'), readFileSync(notesPath, 'utf8'), 'utf8');
 
 // 打成 zip（ASCII 文件名，Windows 解压不乱码）
 const zipPath = join(DIST, '粪涌向前-发给朋友.zip');
 try {
-  execFileSync('zip', ['-q', '-j', zipPath, join(BUILD_DIR, 'FenYongXiangQian.html'), join(BUILD_DIR, 'HOW-TO-PLAY.txt')]);
+  const zipFiles = [join(BUILD_DIR, 'FenYongXiangQian.html'), join(BUILD_DIR, 'HOW-TO-PLAY.txt')];
+  if (notesPath) zipFiles.push(join(BUILD_DIR, 'RELEASE-NOTES.md'));
+  execFileSync('zip', ['-q', '-j', zipPath, ...zipFiles]);
   console.log(`✓ dist/粪涌向前-发给朋友.zip      ${(statSync(zipPath).size / 1024).toFixed(0)} KB`);
 } catch (e) {
   console.log('! zip 打包跳过（系统没有 zip 命令）:', e.message);

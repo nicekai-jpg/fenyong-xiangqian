@@ -272,11 +272,11 @@ v4.1 下水道三件套：排污管冲水、老鼠、掉落井盖，外加顺流
 | 逻辑 | 固定步长 1/60 s，3D 隧道坐标（x 前进 / y 垂直 / z 左右） |
 | 架构 | ES module + 事件驱动：sim 发 `game.events`，渲染/音频/UI 各自消费 |
 
-## GitHub 仓库说明（上传前看的）
+## GitHub 仓库说明
 
-这个仓库里除了源码，还带了`dist/`（打包好的单文件）和`screenshots/`（README 配图）：
-`dist/` 让仓库能直接出单页应用，`screenshots/` 让 README 的图在 GitHub 上能显示。
-两者体积大，但本项目就是这么发东西的；只想看代码的话，源码在 `src/`，几十个纯 JS 文件。
+仓库里放源码、测试、文档和`screenshots/`（README 配图，GitHub 上能正常显示）。
+`dist/` 是打包产物，**不入库**（每提交一版多 5MB 快照，会把仓库越撑越大）；要单文件版就自己跑 `npm run build`，
+或者到 Releases 页下载官方压缩包。
 
 ## 打包发给别人
 
@@ -286,8 +286,8 @@ npm run build      # 生成单文件 HTML + zip
 
 | 产物 | 用途 |
 |---|---|
-| `dist/粪涌向前.html` | 单文件版（约 830KB，three.js 已内联），双击即玩 |
-| `dist/粪涌向前-发给朋友.zip` | 分享包：HTML + 中文玩法说明 |
+| `dist/粪涌向前.html` | 单文件版（约 1.3MB，three.js 已内联），双击即玩 |
+| `dist/粪涌向前-发给朋友.zip` | 分享包：HTML + 中文玩法说明 + 更新说明 |
 | `dist/share/` | 拖到 Netlify Drop / GitHub Pages 得到网址，手机也能玩 |
 
 局域网分享（同一 Wi-Fi）：`python3 scripts/serve.py 8123 0.0.0.0`，把打印出来的 `http://192.168.x.x:8123/` 发给朋友。
@@ -295,9 +295,9 @@ npm run build      # 生成单文件 HTML + zip
 ## 开发与验证
 
 ```bash
-node test/smoke.mjs          # 模拟层冒烟测试（9 条，3D 版）
+node test/smoke.mjs          # 模拟层冒烟测试（53 条）
 node scripts/playtest.mjs    # bot 自动试玩三关：用时/评级/受击/喷射升数
-node scripts/verify.mjs      # 无头 Chrome 集成验证 + 截图（当前 50 项）
+node scripts/verify.mjs      # 无头 Chrome 集成验证 + 截图（当前 146 项）
 node scripts/build.mjs       # 打包单文件
 ```
 
