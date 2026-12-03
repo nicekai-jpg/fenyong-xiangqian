@@ -76,6 +76,7 @@ const game = {
   fx: { hitstop: 0, slow: 0 },
   campaign: { cleared: [], totalScore: 0 },
   upgrades: {},
+  hexes: {},
   pendingNext: null,
   sprintIndex: 0,
   sprintBest: loadSprintBest(),
@@ -266,7 +267,9 @@ function startLevel(index) {
   game.mode = 'campaign';
   if (game._sprintPrevCam) { game.settings = { ...game.settings, camera: game._sprintPrevCam }; game._sprintPrevCam = null; }
   game.tutorial = null;
-  if (index === 0) { game.upgrades = {}; game.pendingNext = null; }
+  // 从第一关开始才算新一局：重开当前关不算，词条和霉头都留着
+  if (index === 0 && game.levelIndex !== 0) { game.upgrades = {}; game.hexes = {}; game.pendingNext = null; }
+  if (!game.upgrades) game.upgrades = {};   // 开局时 game 上还没有这两个字段（都在下面声明）
   setupLevel(level);
   setScene('intro');
   return level;

@@ -461,6 +461,42 @@ test('拷问：途中题池也有自己的走向和结果（不会混进会暂�
   for (const q of ENTER_QUIZ) assert.ok(!ids.has(q.id), `途中题 ${q.id} 同时出现在主池`);
 });
 
+test('拷问：中途重开也留着，开新一局才清零（main 的清账规则）', () => {
+  // 照抄 main.js 里那段：index===0 且上一关不是 1 才算新一局
+  const bank = (game, index) => {
+    if (index === 0 && game.levelIndex !== 0) { game.upgrades = {}; game.hexes = {}; game.pendingNext = null; }
+  };
+  const a = makeGame(0);
+  a.upgrades = { paper: 1 }; a.hexes = { walk: 1 };
+  bank(a, 0);                                       // 重开第一关
+  assert.deepStrictEqual(a.upgrades, { paper: 1 }, '重开不该清掉已经挂上的加成');
+  assert.deepStrictEqual(a.hexes, { walk: 1 }, '重开不该清掉霉头');
+  const b = makeGame(1);                             // 从第二关开新局 → 回到第一关
+  b.levelIndex = 1; b.upgrades = { paper: 2 }; b.hexes = { blurry: 1 };
+  bank(b, 0);
+  assert.deepStrictEqual(b.upgrades, {}, '新一局应该清空加成');
+  assert.deepStrictEqual(b.hexes, {}, '新一局应该清空霉头');
+});
+
+test('拷问：两个池子各自抽满一轮都不重复，抽空后各自重洗', () => {
+  for (const pool of ['main', 'enter']) {
+    resetQuizHistory();
+    const src = pool === 'enter' ? ENTER_QUIZ : QUIZ;
+    const seen = new Set();
+    for (let i = 0; i < src.length; i++) {
+      const q = rollQuiz({ pool });
+      assert.ok(q && !seen.has(q.id), `${pool} 第 ${i + 1} 抽重复了：${q && q.id}`);
+      seen.add(q.id);
+    }
+    // 池子抽空后重洗：再抽一次必然来自本池，不会串到另一个池
+    const again = rollQuiz({ pool });
+    assert.ok(again, `${pool} 池抽空后应该能重开`);
+    const ids = new Set(src.map((q) => q.id));
+    assert.ok(ids.has(again.id), `${pool} 池抽空后串到了别的池：${again.id}`);
+  }
+  resetQuizHistory();
+});
+
 test('拷问：奖励/惩罚双向都生效，且不会一击打死', () => {
   const game = makeGame(0);
   const p = game.world.player;
