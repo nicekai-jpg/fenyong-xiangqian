@@ -1374,7 +1374,7 @@ export function createUI(root, handlers = {}, opts = {}) {
 
     // 三种交互的文案
     const HINT = {
-      wipe: `按住左键在那坨东西上来回蹭，蹭掉 ${Math.round((act.need ?? 0.72) * 100)}% 就放你走 · ${timeLimit} 秒内`,
+      wipe: `先看清是啥，再按住左键来回蹭 · 蹭掉 ${Math.round((act.need ?? 0.72) * 100)}% 就放你走 · ${timeLimit} 秒内`,
       hold: `按住那个冲水钮别松手，撑满 ${(act.need ?? 3).toFixed(0)} 秒 · 一松手就退 · ${timeLimit} 秒内`,
       drag: `按住那坨屎，把它拖进 ${act.targetLabel || '坑里'} · ${timeLimit} 秒内`,
     };
@@ -1849,12 +1849,13 @@ export function createUI(root, handlers = {}, opts = {}) {
         if (!down || done) return;
         const p = pos(e);
         if (last) {
-          const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / 12));
+          // 笔刷放宽到 40：26 的时候要来回蹭半天才到 75%，玩家反馈「来不及」
+          const steps = Math.max(1, Math.ceil(Math.hypot(p.x - last.x, p.y - last.y) / 18));
           for (let i = 1; i <= steps; i++) {
             const t = i / steps;
-            erase(last.x + (p.x - last.x) * t, last.y + (p.y - last.y) * t, 26);
+            erase(last.x + (p.x - last.x) * t, last.y + (p.y - last.y) * t, 40);
           }
-        } else erase(p.x, p.y, 26);
+        } else erase(p.x, p.y, 40);
         last = p;
         wipeDirty = true;
         pctEl.dataset.raw = '';

@@ -122,6 +122,8 @@ export async function openPage(url, { width = 1600, height = 900, timeout = 2000
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: key === 'Space' ? 32 : 0 });
     },
     async pressKey(key) { await api.holdKey(key, 30); },
+    /** 底层 CDP 直发（例如 Input.dispatchMouseEvent：真鼠标拖拽，测擦除类动作题） */
+    async send(method, params = {}) { return send(method, params); },
     async close() {
       try { ws.close(); } catch {}
       await sleep(60);

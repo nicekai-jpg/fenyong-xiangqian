@@ -160,8 +160,8 @@ export const QUIZ = [
     q: '你小人屁眼上还挂着一坨屎没擦干净。现在，用鼠标给它擦掉。',
     action: {
       kind: 'wipe',
-      need: 0.75,
-      time: 12,
+      need: 0.7,
+      time: 20,          // 先抬眼看清是啥再动手：12 秒太赶（玩家反馈「一整就来不及」）
       blobs: 16,
       base: '#f4f0e4',
       paint: '#4a3410',
@@ -177,8 +177,8 @@ export const QUIZ = [
     q: '你指甲缝里那点屎干巴了。用鼠标把它抠出来，抠干净。',
     action: {
       kind: 'wipe',
-      need: 0.7,
-      time: 12,
+      need: 0.65,
+      time: 18,
       blobs: 10,
       base: '#e9c6a0',
       paint: '#33240a',
@@ -194,8 +194,8 @@ export const QUIZ = [
     q: '上一个人在马桶圈上拉了一圈屎。坐之前，你用手给它擦干净。',
     action: {
       kind: 'wipe',
-      need: 0.8,
-      time: 14,
+      need: 0.72,
+      time: 22,
       blobs: 22,
       base: '#f6f6f0',
       paint: '#54430e',
@@ -253,8 +253,8 @@ export const QUIZ = [
     q: '你刚才用手接了没接住，两只手都是。擦干净，擦到一点不剩。',
     action: {
       kind: 'wipe',
-      need: 0.88,
-      time: 15,
+      need: 0.75,
+      time: 20,
       blobs: 24,
       base: '#e6c2a0',
       paint: '#33250a',
@@ -298,8 +298,8 @@ export const QUIZ = [
     q: '你冲水之前没盖盖子，现在马桶圈上溅了一圈。先擦干净。',
     action: {
       kind: 'wipe',
-      need: 0.78,
-      time: 12,
+      need: 0.72,
+      time: 20,
       blobs: 18,
       base: '#f5f5ee',
       paint: '#4c3c0c',

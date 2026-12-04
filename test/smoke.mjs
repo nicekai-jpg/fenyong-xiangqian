@@ -641,6 +641,10 @@ test('拷问：动作题数据完整（有 need/时间/配色，且两种结果�
       assert.ok(a.need > 0 && a.need <= 1, `${q.id}.need 越界（wipe 应为 0~1 比例）: ${a.need}`);
       assert.ok(a.paint, `${q.id} 缺污渍色`);
       assert.ok(a.blobs > 0, `${q.id} 缺污渍数量`);
+      // 玩家反馈「一整就来不及」：擦除题得给够时间，实测整坨来回蹭约 2.5 秒到线，
+      // 剩下的时间是让人先看清题面 + 不熟鼠标的人也能磨完
+      assert.ok(a.time >= 18, `${q.id}.time=${a.time} 太短，擦不完`);
+      assert.ok(a.need <= 0.75, `${q.id}.need=${a.need} 太高，笔刷 40px 下要蹭太久`);
     } else if (kind === 'hold') {
       assert.ok(a.need > 0.5 && a.need < 15, `${q.id}.need 越界（hold 应为秒数）: ${a.need}`);
     } else if (kind === 'drag') {
