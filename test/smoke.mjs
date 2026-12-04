@@ -497,6 +497,26 @@ test('拷问：两个池子各自抽满一轮都不重复，抽空后各自重�
   resetQuizHistory();
 });
 
+test('拷问：边游边问和进度点拷问不抢——嘴开着时进度点先压住', () => {
+  const game = makeGame(0);
+  const w = game.world;
+  // 让嘴先说上话
+  game.scene = 'play';
+  game._quizEnter = { live: true, t: 5, id: '1-1000' };
+  w.player.x = w.quizSlotRatio[0] * w.finishX + 10;
+  updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+  const callsWhileMouth = game.events.filter((e) => e.type === 'quizCall').length;
+  assert.strictEqual(callsWhileMouth, 0, '嘴还开着的时候，进度点的拷问不该顶上来');
+  assert.strictEqual(game.flags.quiz, false);
+  assert.strictEqual(w.quizSlotState[0], 'pending', '坑位要留着，等嘴说完再问');
+  // 嘴关掉 → 下一帧就该问
+  game.events.length = 0;
+  game._quizEnter.live = false;
+  updateSim(game, { axisX: 0, axisY: 0, spray: false }, DT);
+  const calledAfter = game.events.filter((e) => e.type === 'quizCall').length;
+  assert.strictEqual(calledAfter, 1, `嘴关掉后应该马上问进度点那道，实际 ${calledAfter}`);
+});
+
 test('拷问：奖励/惩罚双向都生效，且不会一击打死', () => {
   const game = makeGame(0);
   const p = game.world.player;

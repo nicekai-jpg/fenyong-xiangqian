@@ -802,8 +802,9 @@ export function updateSim(game, input, dt) {
   if (!game.noQuiz && !w.finished && !game.dead && !game.flags.quiz) {
     // 1) 先把「已经甩在身后的坑位」结算掉（只针对更早的、还没被抛出的那些）
     settleQuizSlots(game);
+    const mouthOpen = game._quizEnter && game._quizEnter.live;
     // 2) 再问下一个还没处理的坑位
-    const qi = quizNextIndex(game);
+    const qi = mouthOpen ? -1 : quizNextIndex(game);   // 嘴正说着：压住，等它说完/答完再顶上来
     if (qi >= 0 && quizReached(game, qi)) {
       // 先占坑再抛标志：main.js 可能不立刻答（切场景/脚本没接），别每帧重复抛
       quizSlots(game)[qi] = 'called';
@@ -851,6 +852,7 @@ function updatePlayer(game, input, dt) {
   }
   const enterReady = !game.noQuiz && !game._quizEnter && !w.finished && !game.dead && !game.flags.quiz
     && (!game.scene || game.scene === 'play')   // 暂停/结算/会暂停的拷问里别开新窗
+    && !game.flags.quiz                         // 进度点那张正等着弹：别再开口，免得玩家在答题页里被蒙 7 秒
     && (w.quizEnterAsked ?? 0) < quizEnterQuota(game);
   if (enterReady && p.enterHold >= QUIZ_ENTER_HOLD) {
     p.enterHold = 0;                     // 用掉了这次憋气，接着按住要重新攒
